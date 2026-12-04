@@ -1,0 +1,89 @@
+<resources>
+    <string name="app_name">TalkBack AI</string>
+    <string name="accessibility_service_label">TalkBack AI Reader</string>
+    <string name="accessibility_service_description">Đọc mô tả ngữ nghĩa phần tử màn hình bằng giọng nói AI (OpenRouter Fish Audio S3 Pro) kèm bộ nhớ đệm MP3 và TextToSpeech dự phòng cục bộ.</string>
+
+    <!-- Navigation -->
+    <string name="nav_monitor_vi">Giám sát</string>
+    <string name="nav_monitor_en">Monitor</string>
+    <string name="nav_sandbox_vi">Thử nghiệm</string>
+    <string name="nav_sandbox_en">Sandbox</string>
+    <string name="nav_settings_vi">Cấu hình</string>
+    <string name="nav_settings_en">Settings</string>
+
+    <!-- Header & Service Status -->
+    <string name="service_active_vi">Dịch vụ Trợ năng đang bật</string>
+    <string name="service_active_en">Accessibility Service Active</string>
+    <string name="service_inactive_vi">Dịch vụ Trợ năng chưa bật</string>
+    <string name="service_inactive_en">Accessibility Service Inactive</string>
+    <string name="service_active_desc_vi">Đang lắng nghe Focus, Chạm khám phá &amp; Chuyển cửa sổ trên Zalo, Chrome, Settings…</string>
+    <string name="service_active_desc_en">Listening to focus, touch exploration &amp; window changes across apps…</string>
+    <string name="service_inactive_desc_vi">Kích hoạt trong Cài đặt Trợ năng để đọc nội dung trên mọi ứng dụng.</string>
+    <string name="service_inactive_desc_en">Enable in Android Accessibility Settings to narrate any screen.</string>
+    <string name="btn_enable_service_vi">Bật Dịch vụ Trợ năng</string>
+    <string name="btn_enable_service_en">Enable Accessibility Service</string>
+    <string name="btn_open_settings_vi">Mở Cài đặt Trợ năng</string>
+    <string name="btn_open_settings_en">Open Accessibility Settings</string>
+    <string name="btn_stop_speech_vi">Ngắt âm ngay</string>
+    <string name="btn_stop_speech_en">Stop Speech</string>
+
+    <!-- Disclosure Dialog -->
+    <string name="disclosure_title_vi">Quyền Trợ năng &amp; Minh bạch dữ liệu</string>
+    <string name="disclosure_title_en">Accessibility Permission Disclosure</string>
+    <string name="disclosure_body_vi">TalkBack AI sử dụng AccessibilityService để đọc nhãn nút, trạng thái bật/tắt và tiêu đề cửa sổ khi bạn chạm hoặc điều hướng.\n\n• Nội dung cần đọc được băm MD5 cục bộ và gửi tới OpenRouter (fish-audio/s3-pro:free) nếu bạn cấu hình API Key.\n• Nếu mất mạng hoặc không có Key, ứng dụng tự động chuyển sang TextToSpeech cục bộ.\n• Không thu thập mật khẩu hay dữ liệu nhạy cảm ngoài luồng phát âm.</string>
+    <string name="disclosure_body_en">TalkBack AI uses Android AccessibilityService to read element labels, checked states, and window titles during touch exploration and focus navigation.\n\n• Spoken phrases are MD5-cached locally and sent to OpenRouter (fish-audio/s3-pro:free) only when cloud TTS is enabled.\n• Offline, rate-limited (HTTP 429), or keyless sessions automatically fall back to local Android TextToSpeech.\n• No screen data is stored remotely or shared for advertising.</string>
+    <string name="btn_continue_settings_vi">Đồng ý &amp; Mở Cài đặt</string>
+    <string name="btn_continue_settings_en">Continue to Settings</string>
+    <string name="btn_cancel_vi">Để sau</string>
+    <string name="btn_cancel_en">Cancel</string>
+
+    <!-- Monitor Screen -->
+    <string name="section_pipeline_vi">Lộ trình phát âm ưu tiên</string>
+    <string name="section_pipeline_en">Speech Priority Pipeline</string>
+    <string name="tier_cache_vi">1. Cache MD5</string>
+    <string name="tier_cache_en">1. MD5 Cache</string>
+    <string name="tier_openrouter_vi">2. OpenRouter S3</string>
+    <string name="tier_openrouter_en">2. OpenRouter S3</string>
+    <string name="tier_local_vi">3. TTS Cục bộ</string>
+    <string name="tier_local_en">3. Local TTS</string>
+    <string name="section_live_events_vi">Nhật ký sự kiện &amp; Ngắt âm</string>
+    <string name="section_live_events_en">Live Speech &amp; Event Log</string>
+    <string name="btn_clear_logs_vi">Xóa log</string>
+    <string name="btn_clear_logs_en">Clear</string>
+    <string name="empty_logs_title_vi">Chưa có sự kiện phát âm nào</string>
+    <string name="empty_logs_title_en">No speech events yet</string>
+    <string name="empty_logs_desc_vi">Bật Dịch vụ Trợ năng hoặc dùng tab Thử nghiệm để kiểm tra NodeDescriptionBuilder và Speech Coordinator.</string>
+    <string name="empty_logs_desc_en">Enable the Accessibility Service or open the Sandbox tab to test semantic parsing and speech synthesis.</string>
+
+    <!-- Sandbox Screen -->
+    <string name="sandbox_title_vi">Phòng thử nghiệm Ngữ nghĩa &amp; Giọng nói</string>
+    <string name="sandbox_title_en">Semantic &amp; Speech Sandbox</string>
+    <string name="sandbox_subtitle_vi">Chạm bất kỳ thành phần mẫu bên dưới để trích xuất NodeSemantics và phát qua lộ trình 3 tầng (Cache → OpenRouter → Local TTS).</string>
+    <string name="sandbox_subtitle_en">Tap any sample control below to extract NodeSemantics and run the 3-tier Speech Coordinator.</string>
+    <string name="sandbox_custom_label_vi">Thử câu thoại tùy chỉnh</string>
+    <string name="sandbox_custom_label_en">Test custom utterance</string>
+    <string name="sandbox_custom_placeholder_vi">Nhập nội dung tiếng Việt hoặc tiếng Anh…</string>
+    <string name="sandbox_custom_placeholder_en">Enter Vietnamese or English phrase…</string>
+    <string name="btn_speak_now_vi">Phát âm</string>
+    <string name="btn_speak_now_en">Speak</string>
+    <string name="btn_test_debounce_vi">Thử Debounce 500ms</string>
+    <string name="btn_test_debounce_en">Test 500ms Debounce</string>
+    <string name="sandbox_last_parsed_vi">Kết quả NodeDescriptionBuilder</string>
+    <string name="sandbox_last_parsed_en">NodeDescriptionBuilder Output</string>
+
+    <!-- Settings Screen -->
+    <string name="settings_api_title_vi">OpenRouter API Key (fish-audio/s3-pro:free)</string>
+    <string name="settings_api_title_en">OpenRouter API Key (fish-audio/s3-pro:free)</string>
+    <string name="settings_api_hint_vi">Nhập sk-or-v1-... (Lưu mã hóa AES256-GCM)</string>
+    <string name="settings_api_hint_en">Enter sk-or-v1-... (EncryptedSharedPreferences)</string>
+    <string name="btn_save_key_vi">Lưu Key mã hóa</string>
+    <string name="btn_save_key_en">Save Encrypted Key</string>
+    <string name="btn_clear_key_vi">Xóa Key</string>
+    <string name="btn_clear_key_en">Clear Key</string>
+    <string name="settings_cache_title_vi">Bộ nhớ đệm âm thanh (cacheDir)</string>
+    <string name="settings_cache_title_en">Audio Cache (cacheDir)</string>
+    <string name="btn_clear_cache_vi">Dọn sạch Cache MP3</string>
+    <string name="btn_clear_cache_en">Clear MP3 Cache</string>
+    <string name="settings_voice_title_vi">Cấu hình giọng nói &amp; Ngôn ngữ</string>
+    <string name="settings_voice_title_en">Voice &amp; Language Settings</string>
+</resources>

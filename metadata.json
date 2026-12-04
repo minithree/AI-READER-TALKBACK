@@ -1,0 +1,6 @@
+{
+  "name": "TalkBack AI",
+  "description": "Android AccessibilityService screen reader with semantic node parsing and 3-tier speech synthesis (MD5 cache, OpenRouter Fish Audio S3 Pro, and local TTS fallback).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
