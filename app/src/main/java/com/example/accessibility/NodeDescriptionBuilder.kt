@@ -82,10 +82,11 @@ object NodeDescriptionBuilder {
     val hint = snapshot.hintText?.toString()?.trim()
     if (!hint.isNullOrBlank()) return hint
 
-    return snapshot.childLabels
+    val cleaned = snapshot.childLabels
       .map { it.trim() }
-      .firstOrNull { it.isNotBlank() }
-      .orEmpty()
+      .filter { it.isNotBlank() }
+    return cleaned.firstOrNull { it.length >= 20 }
+      ?: cleaned.firstOrNull().orEmpty()
   }
 
   private fun extractRole(
@@ -198,7 +199,7 @@ object NodeDescriptionBuilder {
     depth: Int,
     out: MutableList<String>,
   ) {
-    if (depth >= 2 || out.size >= 3) return
+    if (depth >= 3 || out.size >= 6) return
     val count = node.childCount
     for (i in 0 until count) {
       val child = node.getChild(i) ?: continue

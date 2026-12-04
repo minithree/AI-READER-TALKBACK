@@ -2,11 +2,11 @@
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeViewAccessibilityFocused|typeViewFocused|typeWindowStateChanged|typeViewHoverEnter|typeViewLongClicked|typeViewTextSelectionChanged"
     android:accessibilityFeedbackType="feedbackSpoken"
-    android:accessibilityFlags="flagDefault|flagRequestTouchExplorationMode|flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:accessibilityFlags="flagDefault|flagRequestTouchExplorationMode|flagReportViewIds"
     android:canPerformGestures="true"
     android:canRequestTouchExplorationMode="true"
     android:canRetrieveWindowContent="true"
     android:canTakeScreenshot="true"
     android:description="@string/accessibility_service_description"
-    android:notificationTimeout="80"
+    android:notificationTimeout="100"
     android:settingsActivity="com.example.MainActivity" />

@@ -65,4 +65,19 @@ class NodeDescriptionBuilderTest {
     )
     assertNull(NodeDescriptionBuilder.buildFromSnapshot(emptyContainer, AppLanguage.VI))
   }
+
+  @Test
+  fun `post container prefers substantive post body child label over short handle`() {
+    val postContainer = NodeSnapshot(
+      className = "android.view.ViewGroup",
+      isEnabled = true,
+      isClickable = true,
+      childLabels = listOf("@nguoidung", "2h", "Đây là nội dung bài đăng dài trên X và Threads cần được đọc trọn vẹn."),
+    )
+    val result = NodeDescriptionBuilder.buildFromSnapshot(postContainer, AppLanguage.VI)
+    assertEquals(
+      "Đây là nội dung bài đăng dài trên X và Threads cần được đọc trọn vẹn.",
+      result?.label,
+    )
+  }
 }

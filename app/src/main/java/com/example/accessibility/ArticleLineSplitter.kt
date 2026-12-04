@@ -13,6 +13,17 @@ data class ArticleReadingQueue(
 
 object ArticleLineSplitter {
 
+  private const val MAX_TRAVERSAL_NODES = 240
+  private const val MAX_TRAVERSAL_DEPTH = 28
+
+  private class VisitBudget(var visited: Int = 0) {
+    fun tryConsume(): Boolean {
+      if (visited >= MAX_TRAVERSAL_NODES) return false
+      visited++
+      return true
+    }
+  }
+
   private val WEB_NEWS_PACKAGES = listOf(
     "chrome",
     "browser",
@@ -34,9 +45,42 @@ object ArticleLineSplitter {
     "reader",
     "facebook",
     "zalo",
+    "twitter",
+    "x.android",
+    "barcelona",
+    "threads",
+    "reddit",
+    "substack",
+    "medium",
+    "telegram",
+  )
+
+  private val SOCIAL_FEED_PACKAGES = listOf(
+    "twitter",
+    "x.android",
+    "barcelona",
+    "threads",
+    "facebook",
+    "reddit",
   )
 
   private val SENTENCE_SPLIT_REGEX = Regex("""(?<!\bTP)(?<!\bThS)(?<!\bTS)(?<!\bMr)(?<!\bDr)(?<!\d)(?<=[.!?…])\s+""")
+  private val SHORT_COUNTER_REGEX = Regex("""^[\d.,]+(\s*[kmbnKMBN])?$""")
+  private val SOCIAL_STAT_LINE_REGEX = Regex(
+    """^[\d.,]+\s*[kmbKMB]?\s*(likes?|replies|reply|reposts?|retweets?|quotes?|views?|shares?|bookmarks?|comments?|followers?|following|lượt thích|lượt xem|bình luận|trả lời|đăng lại|chia sẻ|theo dõi)\.?$""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val RELATIVE_TIME_REGEX = Regex(
+    """^[·•\s]*\d+\s*(s|m|h|d|w|y|giây|phút|giờ|ngày|tuần|tháng|năm)[·•\s]*$""",
+    RegexOption.IGNORE_CASE,
+  )
+  private val SINGLE_HANDLE_REGEX = Regex("""^@[A-Za-z0-9_.]+(\s*[·•]\s*\d+\s*[smhdwy])?$""")
+
+  fun isSocialFeedPackage(packageName: String?): Boolean {
+    val pkg = packageName?.lowercase().orEmpty()
+    if (pkg.isBlank()) return false
+    return SOCIAL_FEED_PACKAGES.any { pkg.contains(it) }
+  }
 
   fun isArticleOrWebContext(
     packageName: String?,
@@ -45,11 +89,14 @@ object ArticleLineSplitter {
   ): Boolean {
     val pkg = packageName?.lowercase().orEmpty()
     val cls = className?.lowercase().orEmpty()
+    val trimmedLen = rawText.trim().length
     val hasMultipleLines = rawText.contains('\n')
-    val isLongBody = rawText.trim().length >= 55
+    val isLongBody = trimmedLen >= 55
+    val isSocial = isSocialFeedPackage(packageName)
     val isWebOrNews = cls.contains("webview") ||
       WEB_NEWS_PACKAGES.any { pkg.contains(it) }
-    return hasMultipleLines || isLongBody || (isWebOrNews && rawText.trim().length >= 20)
+    val minLen = if (isSocial) 10 else 20
+    return hasMultipleLines || isLongBody || (isWebOrNews && trimmedLen >= minLen)
   }
 
   /**
@@ -198,9 +245,8 @@ object ArticleLineSplitter {
 
   /**
    * Builds a continuous queue of small paragraph chunks ("đoạn nhỏ") starting from the
-   * touched/focused paragraph inside [sourceNode] (or container child under [touchY]) and
-   * appending subsequent readable paragraphs below it in the active article, each carrying
-   * its screen [ChunkBounds] for red visual framing.
+   * touched/focused paragraph or social post inside [sourceNode] (including X/Threads post cards)
+   * and appending subsequent readable paragraphs/posts below it, each carrying its [ChunkBounds].
    */
   fun collectArticleQueueFromFocus(
     sourceNode: AccessibilityNodeInfo,
@@ -210,6 +256,7 @@ object ArticleLineSplitter {
     rootNode: AccessibilityNodeInfo?,
     includeFollowingNodes: Boolean,
     filterAdNoise: Boolean = false,
+    isSocialContext: Boolean = false,
   ): ArticleReadingQueue {
     val srcChunkBounds = ChunkBounds(
       left = sourceBounds.left,
@@ -217,25 +264,54 @@ object ArticleLineSplitter {
       right = sourceBounds.right,
       bottom = sourceBounds.bottom,
     )
+    val minChunkChars = if (isSocialContext) 14 else 20
 
-    // If focus landed on a WebView or scrollable container with child nodes, extract leaf blocks
+    // If focus landed on a WebView, scrollable container, or X/Threads post card, extract chunks
     if (sourceNode.childCount > 0) {
-      val containerChunks = collectLeafChunksFromSubtree(
+      val containerChunks = collectChunksFromSubtree(
         subtreeRoot = sourceNode,
         filterAdNoise = filterAdNoise,
+        filterSocialNoise = isSocialContext,
+        minChunkChars = minChunkChars,
         maxChunks = 45,
       )
-      if (containerChunks.size > 1) {
+      if (containerChunks.isNotEmpty()) {
         val startIndex = pickStartChunkIndexByTouchY(containerChunks, touchY)
+        if (!includeFollowingNodes || rootNode == null || containerChunks.size >= 45) {
+          return ArticleReadingQueue(
+            lines = containerChunks.map { it.text },
+            startIndex = startIndex,
+            chunks = containerChunks,
+          )
+        }
+        val combined = containerChunks.toMutableList()
+        val seen = containerChunks.map { it.text }.toHashSet()
+        appendFollowingChunksFromRoot(
+          rootNode = rootNode,
+          afterBottomY = sourceBounds.bottom,
+          anchorBounds = sourceBounds,
+          anchorText = sourceText,
+          filterAdNoise = filterAdNoise,
+          filterSocialNoise = isSocialContext,
+          minChunkChars = minChunkChars,
+          outChunks = combined,
+          seenTexts = seen,
+          maxTotalChunks = 45,
+        )
         return ArticleReadingQueue(
-          lines = containerChunks.map { it.text },
+          lines = combined.map { it.text },
           startIndex = startIndex,
-          chunks = containerChunks,
+          chunks = combined,
         )
       }
     }
 
-    val primaryTexts = splitIntoSmallParagraphChunks(sourceText)
+    val rawPrimaryTexts = splitIntoSmallParagraphChunks(sourceText)
+    val primaryTexts = if (isSocialContext) {
+      rawPrimaryTexts.filterNot { isSocialUiNoise(it) }.ifEmpty { rawPrimaryTexts }
+    } else {
+      rawPrimaryTexts
+    }
     val primaryChunks = primaryTexts.mapIndexed { idx, chunkText ->
       val chunkBounds = computeSubChunkBounds(srcChunkBounds, idx, primaryTexts.size)
       ReadingChunk(text = chunkText, bounds = chunkBounds)
@@ -257,58 +333,18 @@ object ArticleLineSplitter {
 
     val collectedChunks = primaryChunks.toMutableList()
     val seenTexts = primaryChunks.map { it.text }.toHashSet()
-    val followingNodes = mutableListOf<Pair<String, ChunkBounds>>()
-    var foundAnchor = false
-
-    fun walk(node: AccessibilityNodeInfo) {
-      if (followingNodes.size >= 30) return
-      if (!node.isVisibleToUser) return
-
-      val rect = Rect()
-      node.getBoundsInScreen(rect)
-      val nodeText = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
-      val isAnchorMatch = !foundAnchor && rect == sourceBounds && nodeText == sourceText.trim()
-      if (isAnchorMatch) {
-        foundAnchor = true
-        return
-      }
-
-      if ((foundAnchor || rect.top >= sourceBounds.bottom - 8) &&
-        node.childCount == 0 &&
-        nodeText.length >= 20 &&
-        !isLikelyUiChrome(node) &&
-        (!filterAdNoise || !isAdNoiseText(nodeText))
-      ) {
-        followingNodes.add(
-          nodeText to ChunkBounds(rect.left, rect.top, rect.right, rect.bottom),
-        )
-      }
-
-      for (i in 0 until node.childCount) {
-        val child = node.getChild(i) ?: continue
-        try {
-          walk(child)
-        } finally {
-          @Suppress("DEPRECATION")
-          child.recycle()
-        }
-      }
-    }
-
-    walk(rootNode)
-
-    for ((blockText, blockBounds) in followingNodes) {
-      val subTexts = splitIntoSmallParagraphChunks(blockText)
-      subTexts.forEachIndexed { subIdx, subText ->
-        if (collectedChunks.size >= 45) return@forEachIndexed
-        if (filterAdNoise && isAdNoiseText(subText)) return@forEachIndexed
-        if (seenTexts.add(subText)) {
-          val subBounds = computeSubChunkBounds(blockBounds, subIdx, subTexts.size)
-          collectedChunks.add(ReadingChunk(text = subText, bounds = subBounds))
-        }
-      }
-      if (collectedChunks.size >= 45) break
-    }
+    appendFollowingChunksFromRoot(
+      rootNode = rootNode,
+      afterBottomY = sourceBounds.bottom,
+      anchorBounds = sourceBounds,
+      anchorText = sourceText,
+      filterAdNoise = filterAdNoise,
+      filterSocialNoise = isSocialContext,
+      minChunkChars = minChunkChars,
+      outChunks = collectedChunks,
+      seenTexts = seenTexts,
+      maxTotalChunks = 45,
+    )
 
     return ArticleReadingQueue(
       lines = collectedChunks.map { it.text },
@@ -317,57 +353,174 @@ object ArticleLineSplitter {
     )
   }
 
-  private fun collectLeafChunksFromSubtree(
-    subtreeRoot: AccessibilityNodeInfo,
+  private fun appendFollowingChunksFromRoot(
+    rootNode: AccessibilityNodeInfo,
+    afterBottomY: Int,
+    anchorBounds: Rect,
+    anchorText: String,
     filterAdNoise: Boolean,
-    maxChunks: Int,
-  ): List<ReadingChunk> {
-    val chunks = mutableListOf<ReadingChunk>()
-    val seen = HashSet<String>()
+    filterSocialNoise: Boolean,
+    minChunkChars: Int,
+    outChunks: MutableList<ReadingChunk>,
+    seenTexts: HashSet<String>,
+    maxTotalChunks: Int,
+  ) {
+    val budget = VisitBudget()
+    var foundAnchor = false
+    val normalizedAnchor = anchorText.trim()
 
-    fun walk(node: AccessibilityNodeInfo) {
-      if (chunks.size >= maxChunks) return
-      if (!node.isVisibleToUser) return
+    fun walk(node: AccessibilityNodeInfo, depth: Int): Boolean {
+      if (outChunks.size >= maxTotalChunks || depth > MAX_TRAVERSAL_DEPTH) return false
+      if (!budget.tryConsume()) return false
+      if (!node.isVisibleToUser) return false
 
       val rect = Rect()
       node.getBoundsInScreen(rect)
-      val nodeText = (node.text ?: node.contentDescription)?.toString()?.trim().orEmpty()
+      val nodeText = extractPreferredNodeText(node)
 
-      if (node.childCount == 0 &&
-        nodeText.length >= 20 &&
-        !isLikelyUiChrome(node) &&
-        (!filterAdNoise || !isAdNoiseText(nodeText))
+      if (!foundAnchor && rect == anchorBounds &&
+        (normalizedAnchor.isEmpty() || nodeText == normalizedAnchor)
       ) {
-        val blockBounds = ChunkBounds(rect.left, rect.top, rect.right, rect.bottom)
-        val subTexts = splitIntoSmallParagraphChunks(nodeText)
-        subTexts.forEachIndexed { idx, sub ->
-          if (chunks.size >= maxChunks) return@forEachIndexed
-          if (filterAdNoise && isAdNoiseText(sub)) return@forEachIndexed
-          if (seen.add(sub)) {
-            chunks.add(
-              ReadingChunk(
-                text = sub,
-                bounds = computeSubChunkBounds(blockBounds, idx, subTexts.size),
-              ),
-            )
-          }
-        }
-        return
+        foundAnchor = true
+        return false
       }
 
+      var childYielded = false
       for (i in 0 until node.childCount) {
+        if (outChunks.size >= maxTotalChunks) break
         val child = node.getChild(i) ?: continue
         try {
-          walk(child)
+          if (walk(child, depth + 1)) {
+            childYielded = true
+          }
         } finally {
           @Suppress("DEPRECATION")
           child.recycle()
         }
       }
+
+      if (childYielded) return true
+
+      if ((foundAnchor || rect.top >= afterBottomY - 8) &&
+        isSubstantiveReadableNode(
+          node = node,
+          nodeText = nodeText,
+          minChars = minChunkChars,
+          filterAdNoise = filterAdNoise,
+          filterSocialNoise = filterSocialNoise,
+        )
+      ) {
+        val blockBounds = ChunkBounds(rect.left, rect.top, rect.right, rect.bottom)
+        val subTexts = splitIntoSmallParagraphChunks(nodeText)
+        var addedAny = false
+        subTexts.forEachIndexed { subIdx, subText ->
+          if (outChunks.size >= maxTotalChunks) return@forEachIndexed
+          if (filterAdNoise && isAdNoiseText(subText)) return@forEachIndexed
+          if (filterSocialNoise && isSocialUiNoise(subText)) return@forEachIndexed
+          if (seenTexts.add(subText)) {
+            val subBounds = computeSubChunkBounds(blockBounds, subIdx, subTexts.size)
+            outChunks.add(ReadingChunk(text = subText, bounds = subBounds))
+            addedAny = true
+          }
+        }
+        return addedAny
+      }
+
+      return false
     }
 
-    walk(subtreeRoot)
+    walk(rootNode, 0)
+  }
+
+  private fun collectChunksFromSubtree(
+    subtreeRoot: AccessibilityNodeInfo,
+    filterAdNoise: Boolean,
+    filterSocialNoise: Boolean,
+    minChunkChars: Int,
+    maxChunks: Int,
+  ): List<ReadingChunk> {
+    val chunks = mutableListOf<ReadingChunk>()
+    val seen = HashSet<String>()
+    val budget = VisitBudget()
+
+    fun walk(node: AccessibilityNodeInfo, depth: Int): Boolean {
+      if (chunks.size >= maxChunks || depth > MAX_TRAVERSAL_DEPTH) return false
+      if (!budget.tryConsume()) return false
+      if (!node.isVisibleToUser) return false
+
+      var childYielded = false
+      for (i in 0 until node.childCount) {
+        if (chunks.size >= maxChunks) break
+        val child = node.getChild(i) ?: continue
+        try {
+          if (walk(child, depth + 1)) {
+            childYielded = true
+          }
+        } finally {
+          @Suppress("DEPRECATION")
+          child.recycle()
+        }
+      }
+
+      if (childYielded) return true
+
+      val nodeText = extractPreferredNodeText(node)
+      if (!isSubstantiveReadableNode(
+          node = node,
+          nodeText = nodeText,
+          minChars = minChunkChars,
+          filterAdNoise = filterAdNoise,
+          filterSocialNoise = filterSocialNoise,
+        )
+      ) {
+        return false
+      }
+
+      val rect = Rect()
+      node.getBoundsInScreen(rect)
+      val blockBounds = ChunkBounds(rect.left, rect.top, rect.right, rect.bottom)
+      val subTexts = splitIntoSmallParagraphChunks(nodeText)
+      var added = false
+      subTexts.forEachIndexed { idx, sub ->
+        if (chunks.size >= maxChunks) return@forEachIndexed
+        if (filterAdNoise && isAdNoiseText(sub)) return@forEachIndexed
+        if (filterSocialNoise && isSocialUiNoise(sub)) return@forEachIndexed
+        if (seen.add(sub)) {
+          chunks.add(
+            ReadingChunk(
+              text = sub,
+              bounds = computeSubChunkBounds(blockBounds, idx, subTexts.size),
+            ),
+          )
+          added = true
+        }
+      }
+      return added
+    }
+
+    walk(subtreeRoot, 0)
     return chunks
+  }
+
+  private fun extractPreferredNodeText(node: AccessibilityNodeInfo): String {
+    val rawText = node.text?.toString()?.trim()
+    if (!rawText.isNullOrBlank()) return rawText
+    return node.contentDescription?.toString()?.trim().orEmpty()
+  }
+
+  private fun isSubstantiveReadableNode(
+    node: AccessibilityNodeInfo,
+    nodeText: String,
+    minChars: Int,
+    filterAdNoise: Boolean,
+    filterSocialNoise: Boolean,
+  ): Boolean {
+    if (nodeText.length < minChars) return false
+    if (!nodeText.any { it.isLetter() }) return false
+    if (isLikelyUiChrome(node, nodeText)) return false
+    if (filterAdNoise && isAdNoiseText(nodeText)) return false
+    if (filterSocialNoise && isSocialUiNoise(nodeText)) return false
+    return true
   }
 
   fun pickStartChunkIndexByTouchY(
@@ -404,13 +557,61 @@ object ArticleLineSplitter {
     return AD_PREFIXES.any { normalized.startsWith(it) } && normalized.length <= 65
   }
 
-  private fun isLikelyUiChrome(node: AccessibilityNodeInfo): Boolean {
+  fun isSocialUiNoise(text: String): Boolean {
+    val trimmed = text.trim()
+    if (trimmed.isEmpty()) return true
+    if (trimmed.length > 60) return false
+    val lower = trimmed.lowercase()
+    if (SOCIAL_EXACT_NOISE.contains(lower)) return true
+    if (SHORT_COUNTER_REGEX.matches(trimmed)) return true
+    if (SOCIAL_STAT_LINE_REGEX.matches(trimmed)) return true
+    if (RELATIVE_TIME_REGEX.matches(trimmed)) return true
+    if (SINGLE_HANDLE_REGEX.matches(trimmed)) return true
+    return false
+  }
+
+  private fun isLikelyUiChrome(node: AccessibilityNodeInfo, nodeText: String): Boolean {
     val cls = node.className?.toString()?.lowercase().orEmpty()
-    if (cls.contains("button") || cls.contains("edittext") || cls.contains("switch") || cls.contains("checkbox")) {
+    if (cls.contains("edittext") || cls.contains("switch") || cls.contains("checkbox") ||
+      cls.contains("radiobutton") || cls.contains("seekbar")
+    ) {
       return true
+    }
+    // On X and Threads, clickable post containers can use Button roles; preserve long prose blocks.
+    if (cls.contains("button")) {
+      return nodeText.length < 28 || isSocialUiNoise(nodeText)
     }
     return false
   }
+
+  private val SOCIAL_EXACT_NOISE = setOf(
+    "like",
+    "reply",
+    "repost",
+    "retweet",
+    "quote",
+    "share",
+    "bookmark",
+    "follow",
+    "following",
+    "subscribe",
+    "subscribed",
+    "show more",
+    "read more",
+    "translate post",
+    "see translation",
+    "view post",
+    "thích",
+    "trả lời",
+    "đăng lại",
+    "chia sẻ",
+    "lưu",
+    "theo dõi",
+    "đang theo dõi",
+    "xem thêm",
+    "dịch bài đăng",
+    "xem bản dịch",
+  )
 
   private val AD_EXACT_LABELS = setOf(
     "quảng cáo",

@@ -30,27 +30,32 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
   private var overlayObserverJob: Job? = null
   private var overlayController: RedChunkOverlayController? = null
   @Volatile private var lastHoverY: Int? = null
+  @Volatile private var lastHoverEventAtMs: Long = 0L
   @Volatile private var lastForegroundAppPackage: String? = null
 
   override fun onServiceConnected() {
     super.onServiceConnected()
-    val engine = TalkBackEngine.getCoordinator(applicationContext)
-    coordinator = engine
     TalkBackEngine.setServiceConnected(true)
-    overlayController = RedChunkOverlayController(this).also { it.attachIfNeeded() }
-    startOverlayObserver(engine)
+    val overlay = RedChunkOverlayController(this).also { it.attachIfNeeded() }
+    overlayController = overlay
 
-    val lang = engine.config.value.language
-    val greeting = if (lang == AppLanguage.VI) {
-      "TalkBack AI đã sẵn sàng"
-    } else {
-      "TalkBack AI is ready"
+    serviceScope.launch(Dispatchers.IO) {
+      val engine = TalkBackEngine.getCoordinator(applicationContext)
+      coordinator = engine
+      startOverlayObserver(engine)
+
+      val lang = engine.config.value.language
+      val greeting = if (lang == AppLanguage.VI) {
+        "TalkBack AI đã sẵn sàng"
+      } else {
+        "TalkBack AI is ready"
+      }
+      engine.speak(
+        text = greeting,
+        sourceApp = "TalkBack AI",
+        eventType = "SERVICE_CONNECTED",
+      )
     }
-    engine.speak(
-      text = greeting,
-      sourceApp = "TalkBack AI",
-      eventType = "SERVICE_CONNECTED",
-    )
   }
 
   private fun startOverlayObserver(engine: SpeechCoordinator) {
@@ -116,6 +121,9 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
 
     when (event.eventType) {
       AccessibilityEvent.TYPE_VIEW_HOVER_ENTER -> {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastHoverEventAtMs < HOVER_THROTTLE_MS) return
+        lastHoverEventAtMs = now
         val hoverNode = event.source ?: return
         try {
           val rect = Rect()
@@ -158,6 +166,7 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
                 rawText = "web_container_placeholder",
               )
             ) {
+              val isSocial = ArticleLineSplitter.isSocialFeedPackage(packageName)
               val root = rootInActiveWindow
               val queue = try {
                 ArticleLineSplitter.collectArticleQueueFromFocus(
@@ -168,6 +177,7 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
                   rootNode = root,
                   includeFollowingNodes = !isLongPressEvent && config.continuousArticleReading,
                   filterAdNoise = config.adGuardDnsEnabled,
+                  isSocialContext = isSocial,
                 )
               } finally {
                 if (root != null) {
@@ -213,12 +223,13 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
           }
 
           val rawBodyText = semantics.label.ifBlank { semantics.composedPhrase }
+          val isSocial = ArticleLineSplitter.isSocialFeedPackage(packageName)
           val isArticleOrWeb = ArticleLineSplitter.isArticleOrWebContext(
             packageName = packageName,
             className = source.className?.toString(),
             rawText = rawBodyText,
           )
-          // Ignore selection change noise in editable text inputs unless it's an article/web paragraph
+          // Ignore selection change noise in editable text inputs unless it's an article/web/social paragraph
           if (event.eventType == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED &&
             (source.isEditable || !isArticleOrWeb)
           ) {
@@ -238,6 +249,7 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
                 rootNode = root,
                 includeFollowingNodes = !isLongPressEvent && config.continuousArticleReading,
                 filterAdNoise = config.adGuardDnsEnabled,
+                isSocialContext = isSocial,
               )
             } finally {
               if (root != null) {
@@ -248,7 +260,8 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
 
             val isArticleBody = isLongPressEvent ||
               queue.lines.size > 1 ||
-              (rawBodyText.length >= 55 && semantics.roleLabel == null)
+              (isSocial && rawBodyText.length >= 14 && !ArticleLineSplitter.isSocialUiNoise(rawBodyText)) ||
+              (rawBodyText.length >= 40 && semantics.roleLabel == null)
             if (isArticleBody && queue.lines.isNotEmpty()) {
               TalkBackEngine.startReadingFromLine(
                 coordinator = engine,
@@ -512,6 +525,9 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
     return when {
       packageName.contains("zalo", ignoreCase = true) -> "Zalo"
       packageName.contains("chrome", ignoreCase = true) -> "Chrome"
+      packageName.contains("twitter", ignoreCase = true) -> "X"
+      packageName.contains("barcelona", ignoreCase = true) ||
+        packageName.contains("threads", ignoreCase = true) -> "Threads"
       packageName.contains("settings", ignoreCase = true) -> "Settings"
       packageName.contains("launcher", ignoreCase = true) -> "Launcher"
       packageName == applicationContext.packageName -> "TalkBack AI"
@@ -534,7 +550,7 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
   override fun onDestroy() {
     imageAnalysisJob?.cancel()
     overlayObserverJob?.cancel()
-    overlayController?.destroy()
+    overlayController?.destroyImmediate()
     overlayController = null
     serviceScope.cancel()
     TalkBackEngine.shutdownOnServiceDestroy()
@@ -544,5 +560,6 @@ class TalkBackAiAccessibilityService : AccessibilityService() {
 
   companion object {
     private const val TAG = "TalkBackAiService"
+    private const val HOVER_THROTTLE_MS = 45L
   }
 }

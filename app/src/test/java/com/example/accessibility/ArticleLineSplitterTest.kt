@@ -106,4 +106,34 @@ class ArticleLineSplitterTest {
     assertEquals("Đoạn văn thứ hai gồm nhiều câu được xuống dòng trong cùng một đoạn.", chunks[1])
     assertEquals("Đoạn văn thứ ba ngắn gọn.", chunks[2])
   }
+
+  @Test
+  fun `detects X and Threads apps as readable social feeds`() {
+    assertTrue(ArticleLineSplitter.isSocialFeedPackage("com.twitter.android"))
+    assertTrue(ArticleLineSplitter.isSocialFeedPackage("com.instagram.barcelona"))
+    assertTrue(
+      ArticleLineSplitter.isArticleOrWebContext(
+        packageName = "com.twitter.android",
+        className = "android.view.ViewGroup",
+        rawText = "Bài đăng X ngắn gọn.",
+      ),
+    )
+    assertTrue(
+      ArticleLineSplitter.isArticleOrWebContext(
+        packageName = "com.instagram.barcelona",
+        className = "android.widget.TextView",
+        rawText = "Thread mới trên Threads.",
+      ),
+    )
+  }
+
+  @Test
+  fun `filters social engagement buttons and counters while preserving post content`() {
+    assertTrue(ArticleLineSplitter.isSocialUiNoise("Like"))
+    assertTrue(ArticleLineSplitter.isSocialUiNoise("Đăng lại"))
+    assertTrue(ArticleLineSplitter.isSocialUiNoise("1.2K likes"))
+    assertTrue(ArticleLineSplitter.isSocialUiNoise("@elonmusk · 2h"))
+    assertTrue(ArticleLineSplitter.isSocialUiNoise("15m"))
+    assertFalse(ArticleLineSplitter.isSocialUiNoise("Hôm nay AI đang thay đổi cách chúng ta đọc tin tức nhanh hơn rất nhiều."))
+  }
 }

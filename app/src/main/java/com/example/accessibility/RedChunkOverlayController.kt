@@ -55,11 +55,24 @@ class RedChunkOverlayController(context: Context) {
 
   fun destroy() {
     mainHandler.post {
-      hideImmediate()
-      if (isAttached) {
-        runCatching { windowManager?.removeViewImmediate(overlayView) }
-        isAttached = false
-      }
+      removeOverlayImmediate()
+    }
+  }
+
+  fun destroyImmediate() {
+    mainHandler.removeCallbacksAndMessages(null)
+    if (Looper.myLooper() == Looper.getMainLooper()) {
+      removeOverlayImmediate()
+    } else {
+      mainHandler.post { removeOverlayImmediate() }
+    }
+  }
+
+  private fun removeOverlayImmediate() {
+    hideImmediate()
+    if (isAttached) {
+      runCatching { windowManager?.removeViewImmediate(overlayView) }
+      isAttached = false
     }
   }
 

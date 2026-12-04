@@ -174,9 +174,16 @@ class AndroidLocalTtsEngine(context: Context) : LocalTtsEngine {
 
   override fun shutdown() {
     stop()
-    runCatching { tts?.shutdown() }
+    val engine = tts
     tts = null
     isReady = false
+    if (engine != null) {
+      if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+        Thread({ runCatching { engine.shutdown() } }, "TalkBackTtsShutdown").start()
+      } else {
+        runCatching { engine.shutdown() }
+      }
+    }
   }
 }
 
@@ -208,8 +215,14 @@ class SpeechCoordinator(
   private val _logs = MutableStateFlow<List<SpeechLogEntry>>(emptyList())
   val logs: StateFlow<List<SpeechLogEntry>> = _logs.asStateFlow()
 
-  private val _cacheStats = MutableStateFlow(computeCacheStats())
+  private val _cacheStats = MutableStateFlow(CacheStats())
   val cacheStats: StateFlow<CacheStats> = _cacheStats.asStateFlow()
+
+  init {
+    scope.launch {
+      _cacheStats.value = computeCacheStats()
+    }
+  }
 
   fun updateConfig(transform: (CoordinatorConfig) -> CoordinatorConfig) {
     val updated = transform(_config.value)
@@ -475,9 +488,9 @@ class SpeechCoordinator(
 
   fun shutdown() {
     stopInternal(recordInterrupt = false)
+    scope.cancel()
     mp3Player.release()
     localTts.shutdown()
-    scope.cancel()
   }
 
   companion object {

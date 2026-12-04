@@ -11,10 +11,13 @@ import com.example.model.ReadingChunk
 import com.example.model.ReadingLineSession
 import com.example.security.ApiKeyStore
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 object TalkBackEngine {
 
@@ -251,9 +254,13 @@ object TalkBackEngine {
   fun shutdownOnServiceDestroy() {
     setServiceConnected(false)
     clearReadingSession()
-    synchronized(this) {
-      coordinatorInstance?.shutdown()
-      coordinatorInstance = null
+    val oldCoordinator = synchronized(this) {
+      coordinatorInstance.also { coordinatorInstance = null }
+    }
+    if (oldCoordinator != null) {
+      CoroutineScope(Dispatchers.IO).launch {
+        oldCoordinator.shutdown()
+      }
     }
   }
 }
