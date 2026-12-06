@@ -42,6 +42,18 @@ class ImageDescriptionAnalyzer {
   }
 
   private val descriptionCache = LinkedHashMap<String, String>(24, 0.75f, true)
+  private val quotaTracker = com.example.speech.ModelQuotaTracker()
+
+  private fun isRateLimitFailure(e: Exception): Boolean {
+    if (e is QuotaExceededException) return true
+    val message = e.message.orEmpty().lowercase()
+    return "429" in message ||
+      "quota" in message ||
+      "rate limit" in message ||
+      "resource exhausted" in message ||
+      "resource_exhausted" in message ||
+      "too many requests" in message
+  }
 
   private fun isTransientAiFailure(e: Exception): Boolean {
     if (e is RequestTimeoutException || e is QuotaExceededException) {
@@ -61,20 +73,35 @@ class ImageDescriptionAnalyzer {
   private suspend fun <T> runWithFallback(
     block: suspend (GenerativeModel) -> T,
   ): T {
-    try {
-      return withTimeout(PRIMARY_TIMEOUT_MS) { block(primaryModel) }
-    } catch (e: TimeoutCancellationException) {
-      currentCoroutineContext().ensureActive()
-      Log.w(TAG, "Primary vision model timed out after ${PRIMARY_TIMEOUT_MS}ms; falling back", e)
-    } catch (e: CancellationException) {
-      throw e
-    } catch (e: Exception) {
-      if (!isTransientAiFailure(e)) {
+    val modelsByPreference = listOf("gemini-4-hydrogen" to primaryModel, "gemini-3.5-flash-lite" to fallbackModel)
+    val orderedNames = quotaTracker.orderedCandidates(modelsByPreference.map { it.first })
+    val orderedPairs = orderedNames.mapNotNull { name -> modelsByPreference.firstOrNull { it.first == name } }
+
+    var lastException: Exception? = null
+    for ((index, pair) in orderedPairs.withIndex()) {
+      val (name, model) = pair
+      val timeoutMs = if (index == 0) PRIMARY_TIMEOUT_MS else FALLBACK_TIMEOUT_MS
+      try {
+        return withTimeout(timeoutMs) { block(model) }
+      } catch (e: TimeoutCancellationException) {
+        currentCoroutineContext().ensureActive()
+        lastException = e
+        Log.w(TAG, "Vision model $name timed out after ${timeoutMs}ms; auto-switching", e)
+      } catch (e: CancellationException) {
         throw e
+      } catch (e: Exception) {
+        lastException = e
+        val rateLimited = isRateLimitFailure(e)
+        if (rateLimited) {
+          quotaTracker.markRateLimited(name)
+        }
+        if (!rateLimited && !isTransientAiFailure(e)) {
+          throw e
+        }
+        Log.w(TAG, "Vision model $name hit transient/rate-limit failure; auto-switching", e)
       }
-      Log.w(TAG, "Primary vision model hit transient failure; falling back", e)
     }
-    return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallbackModel) }
+    throw (lastException ?: IllegalStateException("All vision models failed"))
   }
 
   suspend fun describeImage(

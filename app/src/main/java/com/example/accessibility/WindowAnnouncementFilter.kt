@@ -8,6 +8,7 @@ package com.example.accessibility
 object WindowAnnouncementFilter {
 
   const val EVENT_WINDOW_STATE_CHANGED = 32
+  const val EVENT_VIEW_CLICKED = 1
   const val EVENT_VIEW_FOCUSED = 8
   const val EVENT_VIEW_LONG_CLICKED = 2
   const val EVENT_VIEW_HOVER_ENTER = 128
@@ -123,6 +124,7 @@ object WindowAnnouncementFilter {
   ): Boolean {
     if (ownPackageName.isBlank() || packageName != ownPackageName) return false
     return when (eventType) {
+      EVENT_VIEW_CLICKED,
       EVENT_VIEW_HOVER_ENTER,
       EVENT_VIEW_FOCUSED,
       EVENT_VIEW_LONG_CLICKED,

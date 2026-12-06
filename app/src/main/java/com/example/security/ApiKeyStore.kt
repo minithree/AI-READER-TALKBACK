@@ -6,8 +6,10 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.BuildConfig
 import com.example.model.AdGuardDnsMode
+import com.example.model.AiTtsVoice
 import com.example.model.ApiKeySource
 import com.example.model.AppLanguage
+import com.example.model.AssistMode
 import com.example.model.CoordinatorConfig
 
 interface KeyAndConfigStore {
@@ -80,9 +82,18 @@ class ApiKeyStore(context: Context) : KeyAndConfigStore {
     val dnsModeName = encryptedPrefs.getString(KEY_ADGUARD_DNS_MODE, AdGuardDnsMode.STANDARD.name)
     val dnsMode = runCatching { AdGuardDnsMode.valueOf(dnsModeName ?: AdGuardDnsMode.STANDARD.name) }
       .getOrDefault(AdGuardDnsMode.STANDARD)
+    val assistModeName = encryptedPrefs.getString(KEY_ASSIST_MODE, AssistMode.DEEP_ASSIST.name)
+    val assistMode = runCatching { AssistMode.valueOf(assistModeName ?: AssistMode.DEEP_ASSIST.name) }
+      .getOrDefault(AssistMode.DEEP_ASSIST)
+    val aiVoiceName = encryptedPrefs.getString(KEY_AI_TTS_VOICE, AiTtsVoice.KORE.name)
+    val aiVoice = runCatching { AiTtsVoice.valueOf(aiVoiceName ?: AiTtsVoice.KORE.name) }
+      .getOrDefault(AiTtsVoice.KORE)
     return CoordinatorConfig(
       language = language,
       debounceMs = encryptedPrefs.getLong(KEY_DEBOUNCE_MS, 500L),
+      freeAiTtsEnabled = encryptedPrefs.getBoolean(KEY_FREE_AI_TTS_ENABLED, true),
+      aiTtsVoice = aiVoice,
+      aiTtsHighQuality = encryptedPrefs.getBoolean(KEY_AI_TTS_HIGH_QUALITY, false),
       preferCloudTts = encryptedPrefs.getBoolean(KEY_PREFER_CLOUD, true),
       localSpeechRate = encryptedPrefs.getFloat(KEY_SPEECH_RATE, 1.0f),
       localPitch = encryptedPrefs.getFloat(KEY_SPEECH_PITCH, 1.0f),
@@ -93,6 +104,10 @@ class ApiKeyStore(context: Context) : KeyAndConfigStore {
       redHighlightOverlayEnabled = encryptedPrefs.getBoolean(KEY_RED_HIGHLIGHT_OVERLAY, true),
       adGuardDnsEnabled = encryptedPrefs.getBoolean(KEY_ADGUARD_DNS_ENABLED, false),
       adGuardDnsMode = dnsMode,
+      assistMode = assistMode,
+      floatingSidebarEnabled = encryptedPrefs.getBoolean(KEY_FLOATING_SIDEBAR_ENABLED, true),
+      touchExplorationEnabled = encryptedPrefs.getBoolean(KEY_TOUCH_EXPLORATION_ENABLED, false),
+      sidebarOnRightEdge = encryptedPrefs.getBoolean(KEY_SIDEBAR_ON_RIGHT_EDGE, true),
     )
   }
 
@@ -100,6 +115,9 @@ class ApiKeyStore(context: Context) : KeyAndConfigStore {
     encryptedPrefs.edit()
       .putString(KEY_LANGUAGE, config.language.name)
       .putLong(KEY_DEBOUNCE_MS, config.debounceMs)
+      .putBoolean(KEY_FREE_AI_TTS_ENABLED, config.freeAiTtsEnabled)
+      .putString(KEY_AI_TTS_VOICE, config.aiTtsVoice.name)
+      .putBoolean(KEY_AI_TTS_HIGH_QUALITY, config.aiTtsHighQuality)
       .putBoolean(KEY_PREFER_CLOUD, config.preferCloudTts)
       .putFloat(KEY_SPEECH_RATE, config.localSpeechRate)
       .putFloat(KEY_SPEECH_PITCH, config.localPitch)
@@ -110,6 +128,10 @@ class ApiKeyStore(context: Context) : KeyAndConfigStore {
       .putBoolean(KEY_RED_HIGHLIGHT_OVERLAY, config.redHighlightOverlayEnabled)
       .putBoolean(KEY_ADGUARD_DNS_ENABLED, config.adGuardDnsEnabled)
       .putString(KEY_ADGUARD_DNS_MODE, config.adGuardDnsMode.name)
+      .putString(KEY_ASSIST_MODE, config.assistMode.name)
+      .putBoolean(KEY_FLOATING_SIDEBAR_ENABLED, config.floatingSidebarEnabled)
+      .putBoolean(KEY_TOUCH_EXPLORATION_ENABLED, config.touchExplorationEnabled)
+      .putBoolean(KEY_SIDEBAR_ON_RIGHT_EDGE, config.sidebarOnRightEdge)
       .apply()
   }
 
@@ -119,6 +141,9 @@ class ApiKeyStore(context: Context) : KeyAndConfigStore {
     private const val KEY_OPENROUTER_API = "openrouter_api_key"
     private const val KEY_LANGUAGE = "app_language"
     private const val KEY_DEBOUNCE_MS = "debounce_ms"
+    private const val KEY_FREE_AI_TTS_ENABLED = "free_ai_tts_enabled"
+    private const val KEY_AI_TTS_VOICE = "ai_tts_voice"
+    private const val KEY_AI_TTS_HIGH_QUALITY = "ai_tts_high_quality"
     private const val KEY_PREFER_CLOUD = "prefer_cloud_tts"
     private const val KEY_SPEECH_RATE = "local_speech_rate"
     private const val KEY_SPEECH_PITCH = "local_pitch"
@@ -129,6 +154,10 @@ class ApiKeyStore(context: Context) : KeyAndConfigStore {
     private const val KEY_RED_HIGHLIGHT_OVERLAY = "red_highlight_overlay"
     private const val KEY_ADGUARD_DNS_ENABLED = "adguard_dns_enabled"
     private const val KEY_ADGUARD_DNS_MODE = "adguard_dns_mode"
+    private const val KEY_ASSIST_MODE = "assist_mode"
+    private const val KEY_FLOATING_SIDEBAR_ENABLED = "floating_sidebar_enabled"
+    private const val KEY_TOUCH_EXPLORATION_ENABLED = "touch_exploration_enabled"
+    private const val KEY_SIDEBAR_ON_RIGHT_EDGE = "sidebar_on_right_edge"
     const val PLACEHOLDER_KEY = "MY_OPENROUTER_API_KEY"
   }
 }

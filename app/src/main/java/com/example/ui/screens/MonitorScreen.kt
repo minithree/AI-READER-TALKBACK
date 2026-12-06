@@ -26,8 +26,11 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -51,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLanguage
+import com.example.model.AssistMode
 import com.example.model.ImageAnalysisUiState
 import com.example.model.ReadingLineSession
 import com.example.model.SpeechLogEntry
@@ -73,6 +77,9 @@ fun MonitorScreen(
   onSelectReadingLine: (Int) -> Unit,
   onLongPressReadingLine: (Int) -> Unit,
   onToggleAdGuardDns: (Boolean) -> Unit,
+  onSetAssistMode: (AssistMode) -> Unit,
+  onSetFloatingSidebar: (Boolean) -> Unit,
+  onSetTouchExploration: (Boolean) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val isVi = uiState.config.language == AppLanguage.VI
@@ -95,8 +102,16 @@ fun MonitorScreen(
     item {
       PriorityPipelineStrip(
         activeTier = uiState.playbackState.activeTier,
-        preferCloudTts = uiState.config.preferCloudTts,
-        language = uiState.config.language,
+        config = uiState.config,
+      )
+    }
+
+    item {
+      AssistModeCard(
+        uiState = uiState,
+        onSetAssistMode = onSetAssistMode,
+        onSetFloatingSidebar = onSetFloatingSidebar,
+        onSetTouchExploration = onSetTouchExploration,
       )
     }
 
@@ -606,6 +621,148 @@ private fun AdGuardDnsStatusCard(
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+      }
+    }
+  }
+}
+
+@Composable
+private fun AssistModeCard(
+  uiState: MainUiState,
+  onSetAssistMode: (AssistMode) -> Unit,
+  onSetFloatingSidebar: (Boolean) -> Unit,
+  onSetTouchExploration: (Boolean) -> Unit,
+) {
+  val isVi = uiState.config.language == AppLanguage.VI
+  val cfg = uiState.config
+  val isDeep = cfg.assistMode == AssistMode.DEEP_ASSIST
+
+  Card(
+    modifier = Modifier.fillMaxWidth(),
+    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    border = BorderStroke(
+      1.dp,
+      if (isDeep) MaterialTheme.colorScheme.primary.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outline,
+    ),
+  ) {
+    Column(
+      modifier = Modifier
+        .fillMaxWidth()
+        .padding(14.dp),
+      verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        Icon(
+          imageVector = if (isDeep) Icons.Default.TouchApp else Icons.Default.Tune,
+          contentDescription = null,
+          tint = MaterialTheme.colorScheme.primary,
+        )
+        Column {
+          Text(
+            text = if (isVi) "Chế độ hoạt động" else "Assist Mode",
+            style = MaterialTheme.typography.titleMedium,
+          )
+          Text(
+            text = if (isDeep) {
+              if (isVi) {
+                "Hỗ trợ sâu: Thanh bên cảm ứng, cuộn đọc, đọc ảnh AI & điều hướng"
+              } else {
+                "Deep Assist: Floating sidebar, scroll-read, AI vision & navigation"
+              }
+            } else {
+              if (isVi) {
+                "Chỉ đọc siêu nhẹ: Không can thiệp cảm ứng, giảm nóng máy & lag"
+              } else {
+                "Read-Only Lite: Native touch scrolling, minimal CPU & heat"
+              }
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        FilterChip(
+          selected = !isDeep,
+          onClick = { onSetAssistMode(AssistMode.READ_ONLY) },
+          label = { Text(if (isVi) "Chỉ đọc (Mượt)" else "Read-Only") },
+          modifier = Modifier
+            .weight(1f)
+            .minimumInteractiveComponentSize()
+            .testTag("assist_mode_read_only_chip"),
+        )
+        FilterChip(
+          selected = isDeep,
+          onClick = { onSetAssistMode(AssistMode.DEEP_ASSIST) },
+          label = { Text(if (isVi) "Hỗ trợ sâu" else "Deep Assist") },
+          modifier = Modifier
+            .weight(1f)
+            .minimumInteractiveComponentSize()
+            .testTag("assist_mode_deep_assist_chip"),
+        )
+      }
+
+      if (isDeep) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isVi) "Thanh bên cảm ứng nổi" else "Floating Edge Sidebar",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+              text = if (isVi) {
+                "Thanh cạnh màn hình: Đọc trang, Cuộn & Đọc, Ảnh AI, Lùi/Home"
+              } else {
+                "Edge bar: Read Page, Scroll & Read, AI Vision, Back/Home"
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = cfg.floatingSidebarEnabled,
+            onCheckedChange = onSetFloatingSidebar,
+            modifier = Modifier.testTag("monitor_floating_sidebar_switch"),
+          )
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = if (isVi) "Khám phá chạm (TalkBack)" else "Touch Exploration Mode",
+              style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+              text = if (isVi) {
+                "Tắt để lướt 1 ngón mượt mà & bật/tắt lối tắt không giật lag"
+              } else {
+                "Keep OFF for smooth 1-finger scrolling & instant shortcut toggle"
+              },
+              style = MaterialTheme.typography.labelSmall,
+              color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+          }
+          Switch(
+            checked = cfg.touchExplorationEnabled,
+            onCheckedChange = onSetTouchExploration,
+            modifier = Modifier.testTag("monitor_touch_explore_switch"),
+          )
+        }
       }
     }
   }

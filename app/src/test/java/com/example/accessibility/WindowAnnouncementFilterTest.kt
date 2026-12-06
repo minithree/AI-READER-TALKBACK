@@ -120,6 +120,14 @@ class WindowAnnouncementFilterTest {
         isActivelyReading = true,
       ),
     )
+    assertTrue(
+      WindowAnnouncementFilter.shouldIgnoreOwnAppEvent(
+        packageName = ownPackage,
+        ownPackageName = ownPackage,
+        eventType = WindowAnnouncementFilter.EVENT_VIEW_CLICKED,
+        isActivelyReading = false,
+      ),
+    )
     assertFalse(
       WindowAnnouncementFilter.shouldIgnoreOwnAppEvent(
         packageName = "com.android.chrome",

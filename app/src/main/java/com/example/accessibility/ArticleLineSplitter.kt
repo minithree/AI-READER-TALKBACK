@@ -13,8 +13,8 @@ data class ArticleReadingQueue(
 
 object ArticleLineSplitter {
 
-  private const val MAX_TRAVERSAL_NODES = 240
-  private const val MAX_TRAVERSAL_DEPTH = 28
+  private const val MAX_TRAVERSAL_NODES = 180
+  private const val MAX_TRAVERSAL_DEPTH = 24
 
   private class VisitBudget(var visited: Int = 0) {
     fun tryConsume(): Boolean {
@@ -244,6 +244,31 @@ object ArticleLineSplitter {
   }
 
   /**
+   * Collects readable small-paragraph chunks directly from the active screen [rootNode]
+   * (used by the floating sidebar "Đọc trang" and "Cuộn & Đọc" actions).
+   */
+  fun collectVisibleScreenQueue(
+    rootNode: AccessibilityNodeInfo?,
+    filterAdNoise: Boolean = false,
+    isSocialContext: Boolean = false,
+  ): ArticleReadingQueue {
+    if (rootNode == null) return ArticleReadingQueue(emptyList(), 0, emptyList())
+    val minChunkChars = if (isSocialContext) 14 else 20
+    val chunks = collectChunksFromSubtree(
+      subtreeRoot = rootNode,
+      filterAdNoise = filterAdNoise,
+      filterSocialNoise = isSocialContext,
+      minChunkChars = minChunkChars,
+      maxChunks = 45,
+    )
+    return ArticleReadingQueue(
+      lines = chunks.map { it.text },
+      startIndex = 0,
+      chunks = chunks,
+    )
+  }
+
+  /**
    * Builds a continuous queue of small paragraph chunks ("đoạn nhỏ") starting from the
    * touched/focused paragraph or social post inside [sourceNode] (including X/Threads post cards)
    * and appending subsequent readable paragraphs/posts below it, each carrying its [ChunkBounds].
@@ -265,9 +290,10 @@ object ArticleLineSplitter {
       bottom = sourceBounds.bottom,
     )
     val minChunkChars = if (isSocialContext) 14 else 20
+    val childCount = runCatching { sourceNode.childCount }.getOrDefault(0)
 
     // If focus landed on a WebView, scrollable container, or X/Threads post card, extract chunks
-    if (sourceNode.childCount > 0) {
+    if (childCount > 0) {
       val containerChunks = collectChunksFromSubtree(
         subtreeRoot = sourceNode,
         filterAdNoise = filterAdNoise,
@@ -372,10 +398,11 @@ object ArticleLineSplitter {
     fun walk(node: AccessibilityNodeInfo, depth: Int): Boolean {
       if (outChunks.size >= maxTotalChunks || depth > MAX_TRAVERSAL_DEPTH) return false
       if (!budget.tryConsume()) return false
-      if (!node.isVisibleToUser) return false
+      val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
+      if (!visible) return false
 
       val rect = Rect()
-      node.getBoundsInScreen(rect)
+      runCatching { node.getBoundsInScreen(rect) }
       val nodeText = extractPreferredNodeText(node)
 
       if (!foundAnchor && rect == anchorBounds &&
@@ -386,16 +413,17 @@ object ArticleLineSplitter {
       }
 
       var childYielded = false
-      for (i in 0 until node.childCount) {
+      val count = runCatching { node.childCount }.getOrDefault(0)
+      for (i in 0 until count) {
         if (outChunks.size >= maxTotalChunks) break
-        val child = node.getChild(i) ?: continue
+        val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
         try {
           if (walk(child, depth + 1)) {
             childYielded = true
           }
         } finally {
           @Suppress("DEPRECATION")
-          child.recycle()
+          runCatching { child.recycle() }
         }
       }
 
@@ -446,19 +474,21 @@ object ArticleLineSplitter {
     fun walk(node: AccessibilityNodeInfo, depth: Int): Boolean {
       if (chunks.size >= maxChunks || depth > MAX_TRAVERSAL_DEPTH) return false
       if (!budget.tryConsume()) return false
-      if (!node.isVisibleToUser) return false
+      val visible = runCatching { node.isVisibleToUser }.getOrDefault(false)
+      if (!visible) return false
 
       var childYielded = false
-      for (i in 0 until node.childCount) {
+      val count = runCatching { node.childCount }.getOrDefault(0)
+      for (i in 0 until count) {
         if (chunks.size >= maxChunks) break
-        val child = node.getChild(i) ?: continue
+        val child = runCatching { node.getChild(i) }.getOrNull() ?: continue
         try {
           if (walk(child, depth + 1)) {
             childYielded = true
           }
         } finally {
           @Suppress("DEPRECATION")
-          child.recycle()
+          runCatching { child.recycle() }
         }
       }
 

@@ -9,4 +9,14 @@ object Md5Hasher {
   }
 
   fun cacheFileName(text: String): String = "tts_${md5Hex(text)}.mp3"
+
+  fun aiCacheFileName(
+    text: String,
+    voiceName: String,
+    languageCode: String,
+    highQuality: Boolean = false,
+  ): String {
+    val tierTag = if (highQuality) "hq" else "lite"
+    return "tts_ai_${md5Hex("$tierTag|$voiceName|$languageCode|$text")}.wav"
+  }
 }

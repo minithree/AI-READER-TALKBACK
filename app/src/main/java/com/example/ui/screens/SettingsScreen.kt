@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -52,9 +53,12 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AdGuardDnsMode
+import com.example.model.AiTtsVoice
 import com.example.model.ApiKeySource
 import com.example.model.AppLanguage
+import com.example.model.AssistMode
 import com.example.ui.MainUiState
+import com.example.ui.components.FreeAiTtsSettingsCard
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -65,6 +69,10 @@ fun SettingsScreen(
   onClearApiKey: () -> Unit,
   onClearCache: () -> Unit,
   onSetLanguage: (AppLanguage) -> Unit,
+  onSetFreeAiTts: (Boolean) -> Unit,
+  onSetAiTtsVoice: (AiTtsVoice) -> Unit,
+  onSetAiTtsHighQuality: (Boolean) -> Unit,
+  onTestAiVoice: () -> Unit,
   onSetPreferCloudTts: (Boolean) -> Unit,
   onSetSplitLineReading: (Boolean) -> Unit,
   onSetContinuousArticleReading: (Boolean) -> Unit,
@@ -74,6 +82,10 @@ fun SettingsScreen(
   onSetSpeechRate: (Float) -> Unit,
   onSetPitch: (Float) -> Unit,
   onSetDarkTheme: (Boolean) -> Unit,
+  onSetAssistMode: (AssistMode) -> Unit,
+  onSetFloatingSidebar: (Boolean) -> Unit,
+  onSetTouchExploration: (Boolean) -> Unit,
+  onSetSidebarOnRightEdge: (Boolean) -> Unit,
   onToggleAdGuardDns: (Boolean) -> Unit,
   onSetAdGuardDnsMode: (AdGuardDnsMode) -> Unit,
   onOpenPrivateDnsSettings: () -> Unit,
@@ -90,6 +102,16 @@ fun SettingsScreen(
     contentPadding = PaddingValues(16.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
+    item {
+      FreeAiTtsSettingsCard(
+        config = uiState.config,
+        onSetFreeAiTts = onSetFreeAiTts,
+        onSetAiTtsVoice = onSetAiTtsVoice,
+        onSetAiTtsHighQuality = onSetAiTtsHighQuality,
+        onTestAiVoice = onTestAiVoice,
+      )
+    }
+
     item {
       Card(
         modifier = Modifier.fillMaxWidth(),
@@ -117,22 +139,14 @@ fun SettingsScreen(
             )
           }
 
-          val keyStatusLabel = when (uiState.apiKeySource) {
-            ApiKeySource.ENCRYPTED_PREFS -> if (isVi) {
-              "Nguồn: EncryptedSharedPreferences (${uiState.maskedApiKey})"
-            } else {
+          val keyStatusLabel = when {
+            isVi -> "Đã tắt tự động cho Tiếng Việt (chỉ dùng cho English; Tiếng Việt dùng Gemini AI Free ở trên)"
+            uiState.apiKeySource == ApiKeySource.ENCRYPTED_PREFS ->
               "Source: EncryptedSharedPreferences (${uiState.maskedApiKey})"
-            }
-            ApiKeySource.BUILD_CONFIG -> if (isVi) {
-              "Nguồn: BuildConfig Secret (${uiState.maskedApiKey})"
-            } else {
+            uiState.apiKeySource == ApiKeySource.BUILD_CONFIG ->
               "Source: BuildConfig Secret (${uiState.maskedApiKey})"
-            }
-            ApiKeySource.NONE -> if (isVi) {
-              "Chưa có API Key — đang dùng Android TextToSpeech cục bộ"
-            } else {
-              "No API Key — using local Android TextToSpeech fallback"
-            }
+            else ->
+              "Optional — no OpenRouter key saved (Gemini AI Free & Local TTS active)"
           }
 
           Surface(
@@ -244,9 +258,9 @@ fun SettingsScreen(
           val formattedSize = String.format(Locale.US, "%.1f KB", kb)
           Text(
             text = if (isVi) {
-              "${uiState.cacheStats.fileCount} tệp tts_<md5>.mp3  •  $formattedSize"
+              "${uiState.cacheStats.fileCount} tệp tts_*.wav / .mp3  •  $formattedSize"
             } else {
-              "${uiState.cacheStats.fileCount} tts_<md5>.mp3 files  •  $formattedSize"
+              "${uiState.cacheStats.fileCount} tts_*.wav / .mp3 files  •  $formattedSize"
             },
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -262,6 +276,143 @@ fun SettingsScreen(
             Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(modifier = Modifier.width(8.dp))
             Text(stringResource(if (isVi) R.string.btn_clear_cache_vi else R.string.btn_clear_cache_en))
+          }
+        }
+      }
+    }
+
+    item {
+      val cfg = uiState.config
+      val isDeep = cfg.assistMode == AssistMode.DEEP_ASSIST
+      Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Default.TouchApp,
+              contentDescription = null,
+              tint = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+              text = if (isVi) "Chế độ Chỉ đọc & Hỗ trợ sâu" else "Read-Only & Deep Assist",
+              style = MaterialTheme.typography.titleMedium,
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            FilterChip(
+              selected = !isDeep,
+              onClick = { onSetAssistMode(AssistMode.READ_ONLY) },
+              label = { Text(if (isVi) "Chỉ đọc (Mượt)" else "Read-Only") },
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("settings_mode_read_only"),
+            )
+            FilterChip(
+              selected = isDeep,
+              onClick = { onSetAssistMode(AssistMode.DEEP_ASSIST) },
+              label = { Text(if (isVi) "Hỗ trợ sâu" else "Deep Assist") },
+              modifier = Modifier
+                .weight(1f)
+                .minimumInteractiveComponentSize()
+                .testTag("settings_mode_deep_assist"),
+            )
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isVi) "Thanh bên cảm ứng nổi" else "Floating Edge Sidebar",
+                style = MaterialTheme.typography.bodyLarge,
+              )
+              Text(
+                text = if (isVi) {
+                  "Kéo dọc cạnh màn hình để đọc trang, cuộn đọc, mô tả ảnh AI, lùi/Home"
+                } else {
+                  "Draggable edge bar for Read Page, Scroll & Read, AI Vision, Back/Home"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = cfg.floatingSidebarEnabled && isDeep,
+              onCheckedChange = { enabled ->
+                if (enabled && !isDeep) onSetAssistMode(AssistMode.DEEP_ASSIST)
+                onSetFloatingSidebar(enabled)
+              },
+              modifier = Modifier.testTag("settings_floating_sidebar_switch"),
+            )
+          }
+
+          if (cfg.floatingSidebarEnabled && isDeep) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              FilterChip(
+                selected = !cfg.sidebarOnRightEdge,
+                onClick = { onSetSidebarOnRightEdge(false) },
+                label = { Text(if (isVi) "Thanh bên Trái" else "Left Edge") },
+                modifier = Modifier
+                  .weight(1f)
+                  .minimumInteractiveComponentSize(),
+              )
+              FilterChip(
+                selected = cfg.sidebarOnRightEdge,
+                onClick = { onSetSidebarOnRightEdge(true) },
+                label = { Text(if (isVi) "Thanh bên Phải" else "Right Edge") },
+                modifier = Modifier
+                  .weight(1f)
+                  .minimumInteractiveComponentSize(),
+              )
+            }
+          }
+
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = if (isVi) "Khám phá bằng chạm (Touch Exploration)" else "Touch Exploration Mode",
+                style = MaterialTheme.typography.bodyLarge,
+              )
+              Text(
+                text = if (isVi) {
+                  "Tắt để cuộn 1 ngón không giật lag; chỉ bật khi cần thao tác chạm TalkBack"
+                } else {
+                  "Keep OFF for lag-free 1-finger scrolling; enable for TalkBack touch explore"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+              )
+            }
+            Switch(
+              checked = cfg.touchExplorationEnabled,
+              onCheckedChange = onSetTouchExploration,
+              modifier = Modifier.testTag("settings_touch_exploration_switch"),
+            )
           }
         }
       }
@@ -565,17 +716,22 @@ fun SettingsScreen(
           ) {
             Column(modifier = Modifier.weight(1f)) {
               Text(
-                text = if (isVi) "Ưu tiên OpenRouter AI TTS" else "Prefer OpenRouter AI TTS",
+                text = if (isVi) "OpenRouter AI TTS (Chỉ hỗ trợ EN)" else "OpenRouter AI TTS (English fallback)",
                 style = MaterialTheme.typography.bodyLarge,
               )
               Text(
-                text = "fish-audio/s3-pro:free",
+                text = if (isVi) {
+                  "fish-audio/s3-pro:free — đã tắt vì không hỗ trợ Tiếng Việt"
+                } else {
+                  "fish-audio/s3-pro:free (optional secondary cloud engine)"
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
             Switch(
-              checked = uiState.config.preferCloudTts,
+              checked = !isVi && uiState.config.preferCloudTts,
+              enabled = !isVi,
               onCheckedChange = onSetPreferCloudTts,
               modifier = Modifier.testTag("prefer_cloud_switch"),
             )

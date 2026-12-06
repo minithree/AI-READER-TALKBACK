@@ -16,6 +16,7 @@ import com.example.security.KeyAndConfigStore
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -48,6 +49,7 @@ class AndroidMp3AudioPlayer : Mp3AudioPlayer {
   @Synchronized
   override fun play(file: File, onComplete: () -> Unit, onError: () -> Unit): Boolean {
     stop()
+    val finished = AtomicBoolean(false)
     return try {
       val player = MediaPlayer().apply {
         setAudioAttributes(
@@ -58,10 +60,14 @@ class AndroidMp3AudioPlayer : Mp3AudioPlayer {
         )
         setDataSource(file.absolutePath)
         setOnCompletionListener {
-          onComplete()
+          if (finished.compareAndSet(false, true)) {
+            onComplete()
+          }
         }
         setOnErrorListener { _, _, _ ->
-          onError()
+          if (finished.compareAndSet(false, true)) {
+            onError()
+          }
           true
         }
         prepare()
@@ -78,6 +84,8 @@ class AndroidMp3AudioPlayer : Mp3AudioPlayer {
   @Synchronized
   override fun stop() {
     mediaPlayer?.let { player ->
+      runCatching { player.setOnCompletionListener(null) }
+      runCatching { player.setOnErrorListener(null) }
       runCatching {
         if (player.isPlaying) {
           player.stop()
@@ -97,38 +105,54 @@ class AndroidMp3AudioPlayer : Mp3AudioPlayer {
 
 class AndroidLocalTtsEngine(context: Context) : LocalTtsEngine {
   private val appContext = context.applicationContext
+  private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
   @Volatile private var isReady = false
+  @Volatile private var isShutDown = false
   @Volatile private var pendingUtterance: (() -> Unit)? = null
   @Volatile private var currentDoneCallback: (() -> Unit)? = null
+  @Volatile private var tts: TextToSpeech? = null
 
-  private var tts: TextToSpeech? = TextToSpeech(appContext) { status ->
-    if (status == TextToSpeech.SUCCESS) {
-      isReady = true
-      tts?.setOnUtteranceProgressListener(
-        object : UtteranceProgressListener() {
-          override fun onStart(utteranceId: String?) = Unit
-          override fun onDone(utteranceId: String?) {
-            val cb = currentDoneCallback
-            currentDoneCallback = null
-            cb?.invoke()
-          }
+  init {
+    val initTts = {
+      if (!isShutDown) {
+        var created: TextToSpeech? = null
+        created = TextToSpeech(appContext) { status ->
+          if (status == TextToSpeech.SUCCESS && !isShutDown) {
+            isReady = true
+            created?.setOnUtteranceProgressListener(
+              object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) = Unit
+                override fun onDone(utteranceId: String?) {
+                  val cb = currentDoneCallback
+                  currentDoneCallback = null
+                  cb?.invoke()
+                }
 
-          @Deprecated("Deprecated in Java")
-          override fun onError(utteranceId: String?) {
-            val cb = currentDoneCallback
-            currentDoneCallback = null
-            cb?.invoke()
-          }
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                  val cb = currentDoneCallback
+                  currentDoneCallback = null
+                  cb?.invoke()
+                }
 
-          override fun onError(utteranceId: String?, errorCode: Int) {
-            val cb = currentDoneCallback
-            currentDoneCallback = null
-            cb?.invoke()
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                  val cb = currentDoneCallback
+                  currentDoneCallback = null
+                  cb?.invoke()
+                }
+              },
+            )
+            pendingUtterance?.invoke()
+            pendingUtterance = null
           }
-        },
-      )
-      pendingUtterance?.invoke()
-      pendingUtterance = null
+        }
+        tts = created
+      }
+    }
+    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+      initTts()
+    } else {
+      mainHandler.post(initTts)
     }
   }
 
@@ -146,6 +170,10 @@ class AndroidLocalTtsEngine(context: Context) : LocalTtsEngine {
         val availability = engine.isLanguageAvailable(targetLocale)
         if (availability >= TextToSpeech.LANG_AVAILABLE) {
           engine.language = targetLocale
+        } else if (language == AppLanguage.VI &&
+          engine.isLanguageAvailable(Locale("vi")) >= TextToSpeech.LANG_AVAILABLE
+        ) {
+          engine.language = Locale("vi")
         } else {
           engine.language = Locale.getDefault()
         }
@@ -173,6 +201,8 @@ class AndroidLocalTtsEngine(context: Context) : LocalTtsEngine {
   }
 
   override fun shutdown() {
+    isShutDown = true
+    mainHandler.removeCallbacksAndMessages(null)
     stop()
     val engine = tts
     tts = null
@@ -195,10 +225,15 @@ class SpeechCoordinator(
   private val localTts: LocalTtsEngine,
   private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
   private val clockMs: () -> Long = { System.currentTimeMillis() },
+  private val geminiTtsClient: AiTtsSynthesizer? = null,
 ) {
 
   private var scope = CoroutineScope(SupervisorJob() + ioDispatcher)
   private var activeJob: Job? = null
+  private var prefetchJob: Job? = null
+  @Volatile private var inFlightPrefetchKey: String? = null
+  @Volatile private var geminiRateLimitUntilMs: Long = 0L
+  @Volatile private var openRouterRateLimitUntilMs: Long = 0L
 
   private val logIdCounter = AtomicLong(1L)
   private val utteranceTokenCounter = AtomicLong(0L)
@@ -228,6 +263,54 @@ class SpeechCoordinator(
     val updated = transform(_config.value)
     _config.value = updated
     apiKeyStore.saveConfig(updated)
+  }
+
+  fun prefetch(text: String) {
+    val synthesizer = geminiTtsClient ?: return
+    val currentConfig = _config.value
+    if (!currentConfig.freeAiTtsEnabled) return
+    if (clockMs() < geminiRateLimitUntilMs) return
+    val normalized = text.trim()
+    if (normalized.isEmpty()) return
+
+    val languageCode = if (currentConfig.language == AppLanguage.VI) "vi-VN" else "en-US"
+    val voiceId = currentConfig.aiTtsVoice.voiceName
+    val aiCacheFileName = Md5Hasher.aiCacheFileName(
+      text = normalized,
+      voiceName = voiceId,
+      languageCode = languageCode,
+      highQuality = currentConfig.aiTtsHighQuality,
+    )
+    val aiCacheFile = File(cacheDir, aiCacheFileName)
+    if (aiCacheFile.exists() && aiCacheFile.length() > MIN_WAV_BYTES) return
+    if (inFlightPrefetchKey == aiCacheFileName && prefetchJob?.isActive == true) return
+
+    if (!scope.coroutineContext[Job]!!.isActive) {
+      scope = CoroutineScope(SupervisorJob() + ioDispatcher)
+    }
+
+    prefetchJob?.cancel()
+    inFlightPrefetchKey = aiCacheFileName
+    prefetchJob = scope.launch {
+      try {
+        val res = synthesizer.synthesizeToFile(
+          text = normalized,
+          language = currentConfig.language,
+          voiceId = voiceId,
+          highQuality = currentConfig.aiTtsHighQuality,
+          targetFile = aiCacheFile,
+        )
+        if (res is CloudTtsResult.Success) {
+          refreshCacheStats()
+        }
+      } catch (_: CancellationException) {
+        // Prefetch aborted intentionally
+      } finally {
+        if (inFlightPrefetchKey == aiCacheFileName) {
+          inFlightPrefetchKey = null
+        }
+      }
+    }
   }
 
   fun speak(
@@ -267,16 +350,26 @@ class SpeechCoordinator(
       lastSpokenAtMs = now
     }
 
+    val languageCode = if (currentConfig.language == AppLanguage.VI) "vi-VN" else "en-US"
+    val voiceId = currentConfig.aiTtsVoice.voiceName
+    val aiCacheFileName = Md5Hasher.aiCacheFileName(
+      text = normalized,
+      voiceName = voiceId,
+      languageCode = languageCode,
+      highQuality = currentConfig.aiTtsHighQuality,
+    )
+    val aiCacheFile = File(cacheDir, aiCacheFileName)
+    val legacyCacheFileName = Md5Hasher.cacheFileName(normalized)
+    val legacyCacheFile = File(cacheDir, legacyCacheFileName)
+
     // Interrupt any active HTTP request, MediaPlayer, or local TTS before starting
-    stopInternal(recordInterrupt = false)
+    stopInternal(recordInterrupt = false, preservePrefetchKey = aiCacheFileName)
 
     if (!scope.coroutineContext[Job]!!.isActive) {
       scope = CoroutineScope(SupervisorJob() + ioDispatcher)
     }
 
     val utteranceToken = utteranceTokenCounter.incrementAndGet()
-    val cacheFileName = Md5Hasher.cacheFileName(normalized)
-    val cacheFile = File(cacheDir, cacheFileName)
 
     _playbackState.value = SpeechPlaybackState(
       isSpeaking = true,
@@ -287,48 +380,131 @@ class SpeechCoordinator(
 
     val notifyDoneIfActive = {
       if (utteranceTokenCounter.get() == utteranceToken) {
-        _playbackState.update { state ->
-          if (state.currentText == normalized) state.copy(isSpeaking = false) else state
+        scope.launch {
+          if (utteranceTokenCounter.get() == utteranceToken) {
+            _playbackState.update { state ->
+              if (state.currentText == normalized) state.copy(isSpeaking = false) else state
+            }
+            onUtteranceFinished?.invoke()
+          }
         }
-        onUtteranceFinished?.invoke()
       }
     }
 
     activeJob = scope.launch {
       val startedAt = clockMs()
       try {
-        // Step 1: Local MD5 Cache
-        if (cacheFile.exists() && cacheFile.length() > 0L) {
+        // Join matching prefetch if it was already synthesizing this exact phrase
+        val matchingPrefetch = if (inFlightPrefetchKey == aiCacheFileName) prefetchJob else null
+        matchingPrefetch?.join()
+
+        // Step 1: Local MD5 Cache (AI WAV cache or legacy MP3 cache)
+        if (currentConfig.freeAiTtsEnabled && aiCacheFile.exists() && aiCacheFile.length() > MIN_WAV_BYTES) {
           val played = playCachedFile(
-            file = cacheFile,
+            file = aiCacheFile,
             text = normalized,
             tier = SpeechSourceTier.CACHE,
             sourceApp = sourceApp,
             eventType = eventType,
-            cacheFileName = cacheFileName,
+            cacheFileName = aiCacheFileName,
             latencyMs = clockMs() - startedAt,
-            detail = "Hit ${cacheFile.length()} B",
+            detail = "AI WAV (${aiCacheFile.length()} B)",
             onFinished = notifyDoneIfActive,
           )
           if (played) return@launch
-          runCatching { cacheFile.delete() }
+          runCatching { aiCacheFile.delete() }
           refreshCacheStats()
         }
 
-        // Step 2: OpenRouter API (fish-audio/s3-pro:free)
-        val (apiKey, _) = apiKeyStore.resolveEffectiveApiKey()
-        var fallbackReason = if (!currentConfig.preferCloudTts) {
-          "Cloud TTS disabled"
-        } else if (apiKey.isNullOrBlank()) {
-          "Missing API key"
-        } else {
-          ""
+        if (legacyCacheFile.exists() && legacyCacheFile.length() > 0L) {
+          val played = playCachedFile(
+            file = legacyCacheFile,
+            text = normalized,
+            tier = SpeechSourceTier.CACHE,
+            sourceApp = sourceApp,
+            eventType = eventType,
+            cacheFileName = legacyCacheFileName,
+            latencyMs = clockMs() - startedAt,
+            detail = "Hit ${legacyCacheFile.length()} B",
+            onFinished = notifyDoneIfActive,
+          )
+          if (played) return@launch
+          runCatching { legacyCacheFile.delete() }
+          refreshCacheStats()
         }
 
-        if (currentConfig.preferCloudTts && !apiKey.isNullOrBlank()) {
-          when (val result = openRouterClient.synthesizeToFile(apiKey, normalized, cacheFile)) {
+        var fallbackReason = ""
+
+        // Step 2: Free Gemini AI TTS (supports Vietnamese vi-VN & English en-US, zero API key)
+        val geminiCoolingDown = clockMs() < geminiRateLimitUntilMs
+        if (geminiTtsClient != null && currentConfig.freeAiTtsEnabled && !geminiCoolingDown) {
+          when (
+            val result = geminiTtsClient.synthesizeToFile(
+              text = normalized,
+              language = currentConfig.language,
+              voiceId = voiceId,
+              highQuality = currentConfig.aiTtsHighQuality,
+              targetFile = aiCacheFile,
+            )
+          ) {
             is CloudTtsResult.Cancelled -> return@launch
             is CloudTtsResult.Success -> {
+              geminiRateLimitUntilMs = 0L
+              refreshCacheStats()
+              val defaultModelTag = if (currentConfig.aiTtsHighQuality) {
+                GeminiTtsClient.MODEL_STUDIO
+              } else {
+                GeminiTtsClient.MODEL_LITE
+              }
+              val effectiveModel = result.modelUsed ?: defaultModelTag
+              val played = playCachedFile(
+                file = result.file,
+                text = normalized,
+                tier = SpeechSourceTier.GEMINI_AI,
+                sourceApp = sourceApp,
+                eventType = eventType,
+                cacheFileName = aiCacheFileName,
+                latencyMs = clockMs() - startedAt,
+                detail = "$effectiveModel • $voiceId ($languageCode)",
+                onFinished = notifyDoneIfActive,
+              )
+              if (played) return@launch
+              runCatching { result.file.delete() }
+              refreshCacheStats()
+              fallbackReason = "AI WAV decode error"
+            }
+            is CloudTtsResult.Failure -> {
+              if (result.isRateLimited) {
+                geminiRateLimitUntilMs = clockMs() + ENGINE_RATE_LIMIT_COOLDOWN_MS
+                fallbackReason = "AI rate-limited -> auto-switched"
+              } else {
+                fallbackReason = result.reason
+              }
+            }
+          }
+        } else if (!currentConfig.freeAiTtsEnabled) {
+          fallbackReason = "Free AI TTS disabled"
+        } else if (geminiCoolingDown) {
+          fallbackReason = "AI cooldown -> auto-switched"
+        }
+
+        // Step 3: OpenRouter API (fish-audio/s3-pro:free) — disabled automatically for VI (unsupported)
+        val (apiKey, _) = apiKeyStore.resolveEffectiveApiKey()
+        val openRouterSupportedForLanguage = currentConfig.language != AppLanguage.VI
+        val openRouterCoolingDown = clockMs() < openRouterRateLimitUntilMs
+        if (!openRouterSupportedForLanguage) {
+          if (fallbackReason.isBlank()) {
+            fallbackReason = "OpenRouter disabled for VI"
+          }
+        } else if (openRouterCoolingDown) {
+          if (fallbackReason.isBlank()) {
+            fallbackReason = "OpenRouter cooldown -> Local TTS"
+          }
+        } else if (currentConfig.preferCloudTts && !apiKey.isNullOrBlank()) {
+          when (val result = openRouterClient.synthesizeToFile(apiKey, normalized, legacyCacheFile)) {
+            is CloudTtsResult.Cancelled -> return@launch
+            is CloudTtsResult.Success -> {
+              openRouterRateLimitUntilMs = 0L
               refreshCacheStats()
               val played = playCachedFile(
                 file = result.file,
@@ -336,7 +512,7 @@ class SpeechCoordinator(
                 tier = SpeechSourceTier.OPENROUTER,
                 sourceApp = sourceApp,
                 eventType = eventType,
-                cacheFileName = cacheFileName,
+                cacheFileName = legacyCacheFileName,
                 latencyMs = clockMs() - startedAt,
                 detail = OpenRouterTtsClient.MODEL_ID,
                 onFinished = notifyDoneIfActive,
@@ -347,12 +523,23 @@ class SpeechCoordinator(
               fallbackReason = "MediaPlayer decode error"
             }
             is CloudTtsResult.Failure -> {
-              fallbackReason = result.reason
+              if (result.isRateLimited) {
+                openRouterRateLimitUntilMs = clockMs() + ENGINE_RATE_LIMIT_COOLDOWN_MS
+                fallbackReason = "OpenRouter rate-limited -> Local TTS"
+              } else {
+                fallbackReason = result.reason
+              }
             }
+          }
+        } else if (fallbackReason.isBlank()) {
+          fallbackReason = if (!currentConfig.preferCloudTts) {
+            "Cloud TTS disabled"
+          } else {
+            "Missing API key"
           }
         }
 
-        // Step 3: Fallback Android TextToSpeech locally
+        // Step 4: Fallback Android TextToSpeech locally
         if (utteranceTokenCounter.get() != utteranceToken) return@launch
 
         _playbackState.update {
@@ -367,7 +554,7 @@ class SpeechCoordinator(
             spokenText = normalized,
             tier = SpeechSourceTier.LOCAL_TTS,
             latencyMs = clockMs() - startedAt,
-            cacheKey = cacheFileName,
+            cacheKey = legacyCacheFileName,
             detail = fallbackReason,
           ),
         )
@@ -421,15 +608,24 @@ class SpeechCoordinator(
   }
 
   fun stop() {
-    stopInternal(recordInterrupt = true)
+    stopInternal(recordInterrupt = true, preservePrefetchKey = null)
   }
 
-  private fun stopInternal(recordInterrupt: Boolean) {
+  private fun stopInternal(
+    recordInterrupt: Boolean,
+    preservePrefetchKey: String?,
+  ) {
     utteranceTokenCounter.incrementAndGet()
     val wasSpeaking = _playbackState.value.isSpeaking
     val prevText = _playbackState.value.currentText
     activeJob?.cancel()
     activeJob = null
+    if (preservePrefetchKey == null || inFlightPrefetchKey != preservePrefetchKey) {
+      prefetchJob?.cancel()
+      prefetchJob = null
+      inFlightPrefetchKey = null
+      geminiTtsClient?.cancelActiveCall()
+    }
     openRouterClient.cancelActiveCall()
     mp3Player.stop()
     localTts.stop()
@@ -454,7 +650,9 @@ class SpeechCoordinator(
 
   fun clearCache(): Int {
     val files = cacheDir.listFiles { _, name ->
-      name.startsWith("tts_") && (name.endsWith(".mp3") || name.endsWith(".mp3.tmp"))
+      name.startsWith("tts_") &&
+        (name.endsWith(".mp3") || name.endsWith(".mp3.tmp") ||
+          name.endsWith(".wav") || name.endsWith(".wav.tmp"))
     } ?: emptyArray()
     var deleted = 0
     files.forEach { file ->
@@ -470,7 +668,7 @@ class SpeechCoordinator(
 
   private fun computeCacheStats(): CacheStats {
     val files = cacheDir.listFiles { _, name ->
-      name.startsWith("tts_") && name.endsWith(".mp3")
+      name.startsWith("tts_") && (name.endsWith(".mp3") || name.endsWith(".wav"))
     } ?: emptyArray()
     val totalBytes = files.sumOf { it.length() }
     return CacheStats(fileCount = files.size, totalBytes = totalBytes)
@@ -487,7 +685,7 @@ class SpeechCoordinator(
   }
 
   fun shutdown() {
-    stopInternal(recordInterrupt = false)
+    stopInternal(recordInterrupt = false, preservePrefetchKey = null)
     scope.cancel()
     mp3Player.release()
     localTts.shutdown()
@@ -495,5 +693,7 @@ class SpeechCoordinator(
 
   companion object {
     private const val MAX_LOG_ENTRIES = 60
+    private const val MIN_WAV_BYTES = 44L
+    const val ENGINE_RATE_LIMIT_COOLDOWN_MS = 45_000L
   }
 }

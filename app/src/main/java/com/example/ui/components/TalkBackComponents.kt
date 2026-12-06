@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cached
 import androidx.compose.material.icons.filled.CloudQueue
 import androidx.compose.material.icons.filled.DoNotDisturbOn
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppLanguage
+import com.example.model.CoordinatorConfig
 import com.example.model.SpeechPlaybackState
 import com.example.model.SpeechSourceTier
 
@@ -267,11 +269,21 @@ fun ServiceStatusHeroCard(
 @Composable
 fun PriorityPipelineStrip(
   activeTier: SpeechSourceTier?,
-  preferCloudTts: Boolean,
-  language: AppLanguage,
+  config: CoordinatorConfig,
   modifier: Modifier = Modifier,
 ) {
-  val isVi = language == AppLanguage.VI
+  val isVi = config.language == AppLanguage.VI
+  val openRouterSubtitle = when {
+    isVi -> "Tắt (chỉ EN)"
+    config.preferCloudTts -> "s3-pro:free"
+    else -> "Off"
+  }
+  val geminiSubtitle = when {
+    !config.freeAiTtsEnabled -> if (isVi) "Đang tắt" else "Off"
+    config.aiTtsHighQuality -> "${config.aiTtsVoice.voiceName} • Studio"
+    else -> "${config.aiTtsVoice.voiceName} • Free"
+  }
+
   Column(
     modifier = modifier.fillMaxWidth(),
     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -287,23 +299,36 @@ fun PriorityPipelineStrip(
     ) {
       PipelineStepPill(
         title = stringResource(if (isVi) R.string.tier_cache_vi else R.string.tier_cache_en),
-        subtitle = "tts_<md5>.mp3",
+        subtitle = "WAV / MP3",
         icon = Icons.Default.Cached,
         isActive = activeTier == SpeechSourceTier.CACHE,
         accentColor = MaterialTheme.colorScheme.tertiary,
         modifier = Modifier.weight(1f),
       )
       PipelineStepPill(
+        title = stringResource(if (isVi) R.string.tier_gemini_ai_vi else R.string.tier_gemini_ai_en),
+        subtitle = geminiSubtitle,
+        icon = Icons.Default.AutoAwesome,
+        isActive = activeTier == SpeechSourceTier.GEMINI_AI,
+        accentColor = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.weight(1f),
+      )
+    }
+    Row(
+      modifier = Modifier.fillMaxWidth(),
+      horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      PipelineStepPill(
         title = stringResource(if (isVi) R.string.tier_openrouter_vi else R.string.tier_openrouter_en),
-        subtitle = if (preferCloudTts) "s3-pro:free" else "Off",
+        subtitle = openRouterSubtitle,
         icon = Icons.Default.CloudQueue,
         isActive = activeTier == SpeechSourceTier.OPENROUTER,
-        accentColor = MaterialTheme.colorScheme.primary,
+        accentColor = MaterialTheme.colorScheme.outline,
         modifier = Modifier.weight(1f),
       )
       PipelineStepPill(
         title = stringResource(if (isVi) R.string.tier_local_vi else R.string.tier_local_en),
-        subtitle = "Android TTS",
+        subtitle = if (isVi) "Android VI" else "Android TTS",
         icon = Icons.Default.RecordVoiceOver,
         isActive = activeTier == SpeechSourceTier.LOCAL_TTS,
         accentColor = MaterialTheme.colorScheme.secondary,
@@ -370,6 +395,11 @@ fun SpeechTierBadge(
       "CACHE",
       MaterialTheme.colorScheme.tertiaryContainer,
       MaterialTheme.colorScheme.onTertiaryContainer,
+    )
+    SpeechSourceTier.GEMINI_AI -> Triple(
+      "AI VI FREE",
+      MaterialTheme.colorScheme.primaryContainer,
+      MaterialTheme.colorScheme.onPrimaryContainer,
     )
     SpeechSourceTier.OPENROUTER -> Triple(
       "OPENROUTER",

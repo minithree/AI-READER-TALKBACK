@@ -10,6 +10,10 @@ import android.content.pm.ServiceInfo
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
+import android.system.StructPollfd
 import android.util.Log
 import com.example.MainActivity
 import com.example.R
@@ -97,11 +101,26 @@ class AdGuardDnsVpnService : VpnService() {
       val outputStream = FileOutputStream(established.fileDescriptor)
       val buffer = ByteArray(2048)
 
+      val pollFd = StructPollfd().apply {
+        fd = established.fileDescriptor
+        events = OsConstants.POLLIN.toShort()
+      }
+      val pollFds = arrayOf(pollFd)
+
       try {
         while (isActive) {
+          val ready = try {
+            Os.poll(pollFds, 400)
+          } catch (e: ErrnoException) {
+            if (e.errno == OsConstants.EINTR) continue
+            throw e
+          }
+          if (ready == 0) continue
+
           val length = inputStream.read(buffer)
           if (length <= 0) {
             if (length < 0) break
+            Thread.sleep(15L)
             continue
           }
 

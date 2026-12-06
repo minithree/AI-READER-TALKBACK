@@ -5,12 +5,31 @@ enum class AppLanguage {
   EN,
 }
 
+enum class AssistMode {
+  READ_ONLY,
+  DEEP_ASSIST,
+}
+
 enum class SpeechSourceTier {
   CACHE,
+  GEMINI_AI,
   OPENROUTER,
   LOCAL_TTS,
   INTERRUPTED,
   DEBOUNCED,
+}
+
+enum class AiTtsVoice(
+  val voiceName: String,
+  val labelVi: String,
+  val labelEn: String,
+) {
+  KORE("Kore", "Kore (Nữ • Trầm ấm)", "Kore (Female • Firm)"),
+  AOEDE("Aoede", "Aoede (Nữ • Tự nhiên)", "Aoede (Female • Breezy)"),
+  ZEPHYR("Zephyr", "Zephyr (Nữ • Sáng rõ)", "Zephyr (Female • Bright)"),
+  CHARON("Charon", "Charon (Nam • Bản tin)", "Charon (Male • Informative)"),
+  PUCK("Puck", "Puck (Nam • Nhanh nhẹn)", "Puck (Male • Upbeat)"),
+  FENRIR("Fenrir", "Fenrir (Nam • Truyền cảm)", "Fenrir (Male • Expressive)"),
 }
 
 enum class ApiKeySource {
@@ -63,6 +82,9 @@ data class SpeechLogEntry(
 data class CoordinatorConfig(
   val language: AppLanguage = AppLanguage.VI,
   val debounceMs: Long = 500L,
+  val freeAiTtsEnabled: Boolean = true,
+  val aiTtsVoice: AiTtsVoice = AiTtsVoice.KORE,
+  val aiTtsHighQuality: Boolean = false,
   val preferCloudTts: Boolean = true,
   val localSpeechRate: Float = 1.0f,
   val localPitch: Float = 1.0f,
@@ -73,6 +95,10 @@ data class CoordinatorConfig(
   val redHighlightOverlayEnabled: Boolean = true,
   val adGuardDnsEnabled: Boolean = false,
   val adGuardDnsMode: AdGuardDnsMode = AdGuardDnsMode.STANDARD,
+  val assistMode: AssistMode = AssistMode.DEEP_ASSIST,
+  val floatingSidebarEnabled: Boolean = true,
+  val touchExplorationEnabled: Boolean = false,
+  val sidebarOnRightEdge: Boolean = true,
 )
 
 data class ChunkBounds(

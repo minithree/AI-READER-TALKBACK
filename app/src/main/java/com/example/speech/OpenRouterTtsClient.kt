@@ -12,8 +12,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
 sealed interface CloudTtsResult {
-  data class Success(val file: File) : CloudTtsResult
-  data class Failure(val reason: String, val httpCode: Int? = null) : CloudTtsResult
+  data class Success(val file: File, val modelUsed: String? = null) : CloudTtsResult
+  data class Failure(
+    val reason: String,
+    val httpCode: Int? = null,
+    val isRateLimited: Boolean = httpCode == 429,
+  ) : CloudTtsResult
   data object Cancelled : CloudTtsResult
 }
 

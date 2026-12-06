@@ -22,6 +22,18 @@ class AdGuardDnsResolver(
   private val httpClient: OkHttpClient = createDefaultDoHClient(),
 ) {
 
+  private data class CachedDnsEntry(
+    val payload: ByteArray,
+    val isBlocked: Boolean,
+    val expiresAtMs: Long,
+  )
+
+  private val dnsCache = object : LinkedHashMap<String, CachedDnsEntry>(128, 0.75f, true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedDnsEntry>?): Boolean {
+      return size > MAX_CACHE_ENTRIES
+    }
+  }
+
   fun resolve(
     domain: String,
     qType: Int,
@@ -31,6 +43,23 @@ class AdGuardDnsResolver(
   ): DnsResolutionResult {
     val startedAt = System.currentTimeMillis()
     val normalizedDomain = domain.trim().lowercase()
+
+    val cacheKey = "${mode.name}:$qType:$normalizedDomain"
+    val now = System.currentTimeMillis()
+    synchronized(dnsCache) {
+      val cached = dnsCache[cacheKey]
+      if (cached != null && now < cached.expiresAtMs && dnsQueryPayload.size >= 2 && cached.payload.size >= 2) {
+        val patched = cached.payload.copyOf()
+        patched[0] = dnsQueryPayload[0]
+        patched[1] = dnsQueryPayload[1]
+        return DnsResolutionResult(
+          responsePayload = patched,
+          isBlockedByAdGuard = cached.isBlocked,
+          resolverUsed = "AdGuard Cache",
+          latencyMs = 1L,
+        )
+      }
+    }
 
     // Step 1: Official AdGuard DNS-over-HTTPS (https://dns.adguard-dns.com/dns-query or family)
     val dohUrl = mode.dohUrl
@@ -43,6 +72,7 @@ class AdGuardDnsResolver(
       } else {
         dohResponse
       }
+      storeInCache(cacheKey, finalPayload, blocked)
       return DnsResolutionResult(
         responsePayload = finalPayload,
         isBlockedByAdGuard = blocked,
@@ -56,6 +86,7 @@ class AdGuardDnsResolver(
     if (udpResponse != null) {
       val blocked = DnsPacketCodec.isAdGuardBlockedResponse(udpResponse) ||
         isKnownAdTrackerDomain(normalizedDomain)
+      storeInCache(cacheKey, udpResponse, blocked)
       return DnsResolutionResult(
         responsePayload = udpResponse,
         isBlockedByAdGuard = blocked,
@@ -66,8 +97,10 @@ class AdGuardDnsResolver(
 
     // Step 3: Local known-ad shield when network is momentarily unavailable
     if (isKnownAdTrackerDomain(normalizedDomain)) {
+      val blockedPayload = DnsPacketCodec.buildBlockedDnsResponse(dnsQueryPayload, qType)
+      storeInCache(cacheKey, blockedPayload, true)
       return DnsResolutionResult(
-        responsePayload = DnsPacketCodec.buildBlockedDnsResponse(dnsQueryPayload, qType),
+        responsePayload = blockedPayload,
         isBlockedByAdGuard = true,
         resolverUsed = "AdGuard Local Rule",
         latencyMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L),
@@ -80,6 +113,18 @@ class AdGuardDnsResolver(
       resolverUsed = "Unavailable",
       latencyMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L),
     )
+  }
+
+  private fun storeInCache(key: String, payload: ByteArray, isBlocked: Boolean) {
+    if (payload.size < 12) return
+    val ttlMs = if (isBlocked) BLOCKED_CACHE_TTL_MS else ALLOWED_CACHE_TTL_MS
+    synchronized(dnsCache) {
+      dnsCache[key] = CachedDnsEntry(
+        payload = payload.copyOf(),
+        isBlocked = isBlocked,
+        expiresAtMs = System.currentTimeMillis() + ttlMs,
+      )
+    }
   }
 
   fun probeDomain(domain: String, mode: AdGuardDnsMode): DnsResolutionResult {
@@ -138,6 +183,9 @@ class AdGuardDnsResolver(
   }
 
   companion object {
+    private const val MAX_CACHE_ENTRIES = 128
+    private const val ALLOWED_CACHE_TTL_MS = 45_000L
+    private const val BLOCKED_CACHE_TTL_MS = 120_000L
     private const val DNS_MESSAGE_MIME = "application/dns-message"
     private val DNS_MESSAGE_MEDIA_TYPE = DNS_MESSAGE_MIME.toMediaType()
 

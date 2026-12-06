@@ -75,6 +75,7 @@ object TalkBackEngine {
       openRouterClient = OpenRouterTtsClient(),
       mp3Player = AndroidMp3AudioPlayer(),
       localTts = AndroidLocalTtsEngine(appContext),
+      geminiTtsClient = GeminiTtsClient(appContext),
     )
   }
 
@@ -164,6 +165,10 @@ object TalkBackEngine {
         }
       },
     )
+
+    if (hasMore) {
+      coordinator.prefetch(lines[index + 1])
+    }
   }
 
   fun stepReadingLine(

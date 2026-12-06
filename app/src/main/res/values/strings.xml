@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">TalkBack AI</string>
     <string name="accessibility_service_label">TalkBack AI Reader</string>
-    <string name="accessibility_service_description">Đọc mô tả ngữ nghĩa phần tử màn hình bằng giọng nói AI (OpenRouter Fish Audio S3 Pro) kèm bộ nhớ đệm MP3 và TextToSpeech dự phòng cục bộ.</string>
+    <string name="accessibility_service_description">Đọc mô tả ngữ nghĩa phần tử màn hình bằng giọng nói AI Tiếng Việt miễn phí (Gemini AI TTS) kèm bộ nhớ đệm WAV/MP3 và TextToSpeech dự phòng cục bộ.</string>
 
     <!-- Navigation -->
     <string name="nav_monitor_vi">Giám sát</string>
@@ -42,10 +42,12 @@
     <string name="section_pipeline_en">Speech Priority Pipeline</string>
     <string name="tier_cache_vi">1. Cache MD5</string>
     <string name="tier_cache_en">1. MD5 Cache</string>
-    <string name="tier_openrouter_vi">2. OpenRouter S3</string>
-    <string name="tier_openrouter_en">2. OpenRouter S3</string>
-    <string name="tier_local_vi">3. TTS Cục bộ</string>
-    <string name="tier_local_en">3. Local TTS</string>
+    <string name="tier_gemini_ai_vi">2. Gemini AI Free</string>
+    <string name="tier_gemini_ai_en">2. Gemini AI Free</string>
+    <string name="tier_openrouter_vi">3. OpenRouter (EN)</string>
+    <string name="tier_openrouter_en">3. OpenRouter S3</string>
+    <string name="tier_local_vi">4. TTS Cục bộ</string>
+    <string name="tier_local_en">4. Local TTS</string>
     <string name="section_live_events_vi">Nhật ký sự kiện &amp; Ngắt âm</string>
     <string name="section_live_events_en">Live Speech &amp; Event Log</string>
     <string name="btn_clear_logs_vi">Xóa log</string>
@@ -58,8 +60,8 @@
     <!-- Sandbox Screen -->
     <string name="sandbox_title_vi">Phòng thử nghiệm Ngữ nghĩa &amp; Giọng nói</string>
     <string name="sandbox_title_en">Semantic &amp; Speech Sandbox</string>
-    <string name="sandbox_subtitle_vi">Chạm bất kỳ thành phần mẫu bên dưới để trích xuất NodeSemantics và phát qua lộ trình 3 tầng (Cache → OpenRouter → Local TTS).</string>
-    <string name="sandbox_subtitle_en">Tap any sample control below to extract NodeSemantics and run the 3-tier Speech Coordinator.</string>
+    <string name="sandbox_subtitle_vi">Chạm bất kỳ thành phần mẫu bên dưới để trích xuất NodeSemantics và phát qua lộ trình AI Tiếng Việt miễn phí (Cache → Gemini AI Free → Local TTS).</string>
+    <string name="sandbox_subtitle_en">Tap any sample control below to extract NodeSemantics and run the free AI Speech Coordinator (Cache → Gemini AI → OpenRouter → Local TTS).</string>
     <string name="sandbox_custom_label_vi">Thử câu thoại tùy chỉnh</string>
     <string name="sandbox_custom_label_en">Test custom utterance</string>
     <string name="sandbox_custom_placeholder_vi">Nhập nội dung tiếng Việt hoặc tiếng Anh…</string>
@@ -82,8 +84,8 @@
     <string name="btn_clear_key_en">Clear Key</string>
     <string name="settings_cache_title_vi">Bộ nhớ đệm âm thanh (cacheDir)</string>
     <string name="settings_cache_title_en">Audio Cache (cacheDir)</string>
-    <string name="btn_clear_cache_vi">Dọn sạch Cache MP3</string>
-    <string name="btn_clear_cache_en">Clear MP3 Cache</string>
+    <string name="btn_clear_cache_vi">Dọn sạch Cache âm thanh</string>
+    <string name="btn_clear_cache_en">Clear Audio Cache</string>
     <string name="settings_voice_title_vi">Cấu hình giọng nói &amp; Ngôn ngữ</string>
     <string name="settings_voice_title_en">Voice &amp; Language Settings</string>
 </resources>

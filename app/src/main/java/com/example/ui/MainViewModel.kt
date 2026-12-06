@@ -22,8 +22,10 @@ import com.example.accessibility.TalkBackAiAccessibilityService
 import com.example.adblock.AdGuardDnsVpnService
 import com.example.model.AdBlockStats
 import com.example.model.AdGuardDnsMode
+import com.example.model.AiTtsVoice
 import com.example.model.ApiKeySource
 import com.example.model.AppLanguage
+import com.example.model.AssistMode
 import com.example.model.CacheStats
 import com.example.model.CoordinatorConfig
 import com.example.model.ImageAnalysisUiState
@@ -335,9 +337,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val deleted = coordinator.clearCache()
     val lang = coordinator.config.value.language
     val msg = if (lang == AppLanguage.VI) {
-      "Đã xóa $deleted tệp MP3 trong cacheDir"
+      "Đã xóa $deleted tệp âm thanh (WAV/MP3) trong cacheDir"
     } else {
-      "Deleted $deleted cached MP3 files"
+      "Deleted $deleted cached audio (WAV/MP3) files"
     }
     _snackbarMessages.tryEmit(msg)
   }
@@ -368,6 +370,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setLanguage(language: AppLanguage) {
     coordinator.updateConfig { it.copy(language = language) }
+  }
+
+  fun setFreeAiTtsEnabled(enabled: Boolean) {
+    coordinator.updateConfig { it.copy(freeAiTtsEnabled = enabled) }
+  }
+
+  fun setAiTtsVoice(voice: AiTtsVoice) {
+    coordinator.updateConfig { it.copy(aiTtsVoice = voice) }
+  }
+
+  fun setAiTtsHighQuality(highQuality: Boolean) {
+    coordinator.updateConfig { it.copy(aiTtsHighQuality = highQuality) }
+  }
+
+  fun testVietnameseAiVoice() {
+    val cfg = coordinator.config.value
+    val sample = if (cfg.language == AppLanguage.VI) {
+      "Xin chào, tôi là giọng đọc AI tiếng Việt miễn phí ${cfg.aiTtsVoice.voiceName} của TalkBack AI."
+    } else {
+      "Hello, this is ${cfg.aiTtsVoice.voiceName}, the free Gemini AI accessibility voice."
+    }
+    coordinator.speak(
+      text = sample,
+      sourceApp = "TalkBack AI",
+      eventType = "VOICE_PREVIEW",
+      bypassDebounce = true,
+    )
   }
 
   fun setPreferCloudTts(enabled: Boolean) {
@@ -404,6 +433,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun setDarkTheme(darkTheme: Boolean) {
     coordinator.updateConfig { it.copy(darkTheme = darkTheme) }
+  }
+
+  fun setAssistMode(mode: AssistMode) {
+    coordinator.updateConfig { cfg ->
+      cfg.copy(
+        assistMode = mode,
+        touchExplorationEnabled = if (mode == AssistMode.READ_ONLY) false else cfg.touchExplorationEnabled,
+        floatingSidebarEnabled = if (mode == AssistMode.DEEP_ASSIST) true else cfg.floatingSidebarEnabled,
+      )
+    }
+  }
+
+  fun setFloatingSidebarEnabled(enabled: Boolean) {
+    coordinator.updateConfig { it.copy(floatingSidebarEnabled = enabled) }
+  }
+
+  fun setTouchExplorationEnabled(enabled: Boolean) {
+    coordinator.updateConfig { cfg ->
+      cfg.copy(
+        assistMode = if (enabled) AssistMode.DEEP_ASSIST else cfg.assistMode,
+        touchExplorationEnabled = enabled,
+      )
+    }
+  }
+
+  fun setSidebarOnRightEdge(rightEdge: Boolean) {
+    coordinator.updateConfig { it.copy(sidebarOnRightEdge = rightEdge) }
   }
 
   fun prepareAdGuardVpnIntent(): Intent? {

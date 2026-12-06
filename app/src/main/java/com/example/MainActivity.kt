@@ -320,6 +320,9 @@ fun TalkBackConsoleApp(viewModel: MainViewModel) {
                   )
                 },
                 onToggleAdGuardDns = onToggleAdGuardDns,
+                onSetAssistMode = { viewModel.setAssistMode(it) },
+                onSetFloatingSidebar = { viewModel.setFloatingSidebarEnabled(it) },
+                onSetTouchExploration = { viewModel.setTouchExplorationEnabled(it) },
               )
             }
             composable(ROUTE_SANDBOX) {
@@ -360,6 +363,10 @@ fun TalkBackConsoleApp(viewModel: MainViewModel) {
                 onClearApiKey = { viewModel.clearApiKey() },
                 onClearCache = { viewModel.clearCache() },
                 onSetLanguage = { viewModel.setLanguage(it) },
+                onSetFreeAiTts = { viewModel.setFreeAiTtsEnabled(it) },
+                onSetAiTtsVoice = { viewModel.setAiTtsVoice(it) },
+                onSetAiTtsHighQuality = { viewModel.setAiTtsHighQuality(it) },
+                onTestAiVoice = { viewModel.testVietnameseAiVoice() },
                 onSetPreferCloudTts = { viewModel.setPreferCloudTts(it) },
                 onSetSplitLineReading = { viewModel.setSplitLineReadingEnabled(it) },
                 onSetContinuousArticleReading = { viewModel.setContinuousArticleReading(it) },
@@ -369,6 +376,10 @@ fun TalkBackConsoleApp(viewModel: MainViewModel) {
                 onSetSpeechRate = { viewModel.setLocalSpeechRate(it) },
                 onSetPitch = { viewModel.setLocalPitch(it) },
                 onSetDarkTheme = { viewModel.setDarkTheme(it) },
+                onSetAssistMode = { viewModel.setAssistMode(it) },
+                onSetFloatingSidebar = { viewModel.setFloatingSidebarEnabled(it) },
+                onSetTouchExploration = { viewModel.setTouchExplorationEnabled(it) },
+                onSetSidebarOnRightEdge = { viewModel.setSidebarOnRightEdge(it) },
                 onToggleAdGuardDns = onToggleAdGuardDns,
                 onSetAdGuardDnsMode = { viewModel.setAdGuardDnsMode(it) },
                 onOpenPrivateDnsSettings = {
